@@ -73,6 +73,16 @@ describe("renderCard", () => {
       expect(svg).toContain('aria-label="@carter on tokenmaxxing: 21.8× their plan price, $4,476 at API list rates, last 30 days"');
     }
     expect(renderCard({ ...DATA, period: "week" })).toContain(">7D</text>");
+    expect(renderCard({ ...DATA, period: "quarter" })).toContain(">90D</text>");
+  });
+
+  it("keeps 90-day card bars inside the chart with positive widths", () => {
+    const daily = Array.from({ length: 90 }, (_, i) => ({ day: `day-${i}`, usd: i + 1 }));
+    const svg = renderCard({ ...DATA, period: "quarter", daily }, "md");
+    const bars = [...svg.matchAll(/class="tmx-bar(?:Last)?"[^>]*x="([\d.]+)"[^>]*width="([\d.]+)"/g)];
+    expect(bars).toHaveLength(90);
+    expect(bars.every((bar) => Number(bar[2]) > 0)).toBe(true);
+    expect(svg).toContain("last 90 days");
   });
 
   it("md adds the top three priced models by value and 30 bars", () => {

@@ -7,7 +7,7 @@ import { sanitizePlans } from "@/lib/plans";
 export async function GET(request: Request, ctx: { params: Promise<{ handle: string }> }) {
   const handle = decodeURIComponent((await ctx.params).handle).toLowerCase();
   const period = (new URL(request.url).searchParams.get("period") ?? "month") as Period;
-  if (!PERIODS.includes(period)) return json({ error: "period must be week, month or all" }, { status: 400 });
+  if (!PERIODS.includes(period)) return json({ error: "period must be week, month, quarter or all" }, { status: 400 });
   if (!HANDLE_RE.test(handle)) return json({ error: "not_found" }, { status: 404, cache: PUBLIC_CACHE });
 
   // Sessionless on purpose: the API never shows a private profile, even to its owner.

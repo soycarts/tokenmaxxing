@@ -49,8 +49,8 @@ export function EmbedPanel({ handle, isPublic }: { handle: string; isPublic: boo
             <Preview handle={handle} size="sm" w={320} h={96} />
           </div>
           <figcaption className="mt-5 max-w-[48ch] text-sm leading-relaxed text-ink-2">
-            <Code>size=md</Code> is 480 by 160 with the last 30 days and your top models; <Code>size=sm</Code> is 320 by 96. Add{" "}
-            <Code>period=week</Code> or <Code>all</Code>, and <Code>theme=light</Code> or <Code>dark</Code> to pin a theme.
+            <Code>size=md</Code> is 480 by 160 with dated bars and your top models; <Code>size=sm</Code> is 320 by 96. Add{" "}
+            <Code>period=week</Code>, <Code>quarter</Code> (90 days), or <Code>all</Code>, and <Code>theme=light</Code> or <Code>dark</Code> to pin a theme.
           </figcaption>
         </figure>
 

@@ -3,7 +3,7 @@
  *
  *   sm 320 x 96   gold panel, the multiple in giant Anton, handle, API-equivalent dollars,
  *                 a period chip and the wordmark.
- *   md 480 x 160  adds the 30-day bars and the top three models by value, with the handle and
+ *   md 480 x 160  adds dated bars and the top three models by value, with the handle and
  *                 wordmark on a white strip like the poster's footer.
  *
  * Built to survive GitHub's camo proxy, which serves the file as an <img>: no scripts, no
@@ -36,14 +36,14 @@ export type CardData = {
   api_equiv_usd: number;
   /** API-equivalent value over plan cost for the period; null without a plan. */
   roi: number | null;
-  /** The last 30 days, oldest first. */
+  /** The dated series from profile_page, oldest first (30 or 90 UTC calendar dates). */
   daily: { day: string; usd: number }[];
   /** Models with their value, any order; the card takes the top three priced ones. */
   models: { model: string; usd: number; priced?: boolean }[];
 };
 
-export const PERIOD_CHIP: Record<Period, string> = { week: "7d", month: "30d", all: "all" };
-const PERIOD_WORDS: Record<Period, string> = { week: "last 7 days", month: "last 30 days", all: "all time" };
+export const PERIOD_CHIP: Record<Period, string> = { week: "7d", month: "30d", quarter: "90d", all: "all" };
+const PERIOD_WORDS: Record<Period, string> = { week: "last 7 days", month: "last 30 days", quarter: "last 90 days", all: "all time" };
 
 // ---------------------------------------------------------------------------- palette
 
@@ -177,7 +177,7 @@ function chip(theme: CardTheme, label: string, right: number, top: number, h: nu
 
 function bars(theme: CardTheme, days: CardData["daily"], x: number, y: number, w: number, h: number): string {
   const n = Math.max(days.length, 1);
-  const gap = 1.5;
+  const gap = Math.min(1.5, w / (n * 2));
   const bw = (w - gap * (n - 1)) / n;
   const max = Math.max(0, ...days.map((d) => d.usd));
   let out = "";

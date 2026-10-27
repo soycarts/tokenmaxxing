@@ -129,15 +129,16 @@ returns numeric language sql immutable parallel safe set search_path = '' as $$
   ) x
 $$;
 
--- Rolling windows: week = last 7 days, month = last 30 days, all = everything.
+-- Rolling windows: week = last 7 days, month = last 30, quarter = last 90, all = everything.
 create or replace function public.period_since(p_period text)
 returns timestamptz language plpgsql stable set search_path = '' as $$
 begin
   case p_period
     when 'week' then return now() - interval '7 days';
     when 'month' then return now() - interval '30 days';
+    when 'quarter' then return now() - interval '90 days';
     when 'all' then return '-infinity'::timestamptz;
-    else raise exception 'period must be week, month or all' using errcode = '22023';
+    else raise exception 'period must be week, month, quarter or all' using errcode = '22023';
   end case;
 end $$;
 
@@ -485,6 +486,7 @@ language sql stable security definer set search_path = '' as $$
     case p_period
       when 'week' then 7::numeric
       when 'month' then 30::numeric
+      when 'quarter' then 90::numeric
       else greatest(1::numeric, (extract(epoch from now() - min(x.first_ts)) / 86400)::numeric)
     end
   from public._priced(p_period, p_user) x
@@ -633,7 +635,7 @@ begin
   from public._period_stats(p_period, pr.id) s;
   if not found then
     v_usd := 0; v_tokens := 0; v_output := 0; v_ratio := 0; v_unpriced := 0; v_sources := '{}';
-    v_days := case p_period when 'week' then 7 else 30 end;
+    v_days := case p_period when 'week' then 7 when 'quarter' then 90 else 30 end;
   end if;
   plan_monthly := public.plans_monthly_usd(pr.plans);
 
@@ -683,7 +685,7 @@ begin
     'daily', (
       select jsonb_agg(jsonb_build_object('day', d.day::date, 'usd', round(coalesce(x.usd, 0), 2), 'tokens', coalesce(x.tokens, 0)) order by d.day)
       from generate_series(
-        ((now() at time zone 'utc')::date - 29)::timestamp,
+        ((now() at time zone 'utc')::date - case when p_period = 'quarter' then 89 else 29 end)::timestamp,
         ((now() at time zone 'utc')::date)::timestamp,
         interval '1 day'
       ) as d(day)
@@ -701,7 +703,9 @@ begin
             sum(b.output) as output,
             sum(b.input + b.cache_read + b.cache_write_5m + b.cache_write_1h + b.output) as tokens
           from public.buckets b
-          where b.user_id = pr.id and b.ts >= now() - interval '31 days'
+          where b.user_id = pr.id and b.ts >= (
+            ((now() at time zone 'utc')::date - case when p_period = 'quarter' then 89 else 29 end)::timestamp at time zone 'utc'
+          )
           group by 1, 2
         ) a
         left join public.model_prices p1 on p1.model = a.model

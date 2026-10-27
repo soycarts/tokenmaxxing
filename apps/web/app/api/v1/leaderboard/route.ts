@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const period = (url.searchParams.get("period") ?? "week") as Period;
   const metric = (url.searchParams.get("metric") ?? "value") as Metric;
-  if (!PERIODS.includes(period)) return json({ error: "period must be week, month or all" }, { status: 400 });
+  if (!PERIODS.includes(period)) return json({ error: "period must be week, month, quarter or all" }, { status: 400 });
   if (!METRICS.includes(metric)) return json({ error: "metric must be value, roi, efficiency or volume" }, { status: 400 });
 
   const [res, sponsor] = await Promise.all([getLeaderboard(period, metric), getSponsor(boardPlacement(metric))]);

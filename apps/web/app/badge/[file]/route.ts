@@ -4,7 +4,7 @@ import { HANDLE_RE, parsePeriod } from "@/lib/periods";
 
 const METRICS: BadgeMetric[] = ["value", "roi", "rank"];
 
-/** GET /badge/{handle}.svg?metric=value|roi|rank&period=week|month|all */
+/** GET /badge/{handle}.svg?metric=value|roi|rank&period=week|month|quarter|all */
 export async function GET(request: Request, ctx: { params: Promise<{ file: string }> }) {
   const { file } = await ctx.params;
   if (!file.endsWith(".svg")) return new Response("Not found", { status: 404 });

@@ -44,6 +44,7 @@ describe("agent docs", () => {
     expect(md).toContain('"replaceDevice": true');
     expect(md).toContain('"granularity": "day"');
     expect(md).toContain(`${BASE}/card/carter.svg?size=sm&theme=auto`);
+    expect(md.match(/\| `period` \| `week` \\\| `month` \\\| `quarter` \\\| `all` \|/g)).toHaveLength(2);
     // every ```json block parses
     for (const m of md.matchAll(/```json\n([\s\S]*?)\n```/g)) expect(() => JSON.parse(m[1])).not.toThrow();
   });
@@ -102,6 +103,7 @@ describe("agent docs", () => {
     expect(md).toContain("**21.8×** the plan price");
     expect(md).toContain("| claude | `claude-opus-5-5` |");
     expect(md).toContain("Uploads are weekly totals.");
+    expect(profileMarkdown({ ...p, period: "quarter", daily: Array.from({ length: 90 }, (_, i) => ({ day: `day-${i}`, usd: 1, tokens: 1 })) }, BASE)).toContain("## Last 90 UTC calendar dates");
   });
 
   it("escapes table cells", () => {

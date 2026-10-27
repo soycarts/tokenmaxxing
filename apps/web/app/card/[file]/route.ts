@@ -2,7 +2,7 @@ import { parseCardSize, parseCardTheme } from "@/lib/card";
 import { cardSvg, IMAGE_CACHE } from "@/lib/card-response";
 import { parsePeriod } from "@/lib/periods";
 
-/** GET /card/{handle}.svg?period=week|month|all&theme=light|dark|auto&size=sm|md */
+/** GET /card/{handle}.svg?period=week|month|quarter|all&theme=light|dark|auto&size=sm|md */
 export async function GET(request: Request, ctx: { params: Promise<{ file: string }> }) {
   const { file } = await ctx.params;
   if (!file.endsWith(".svg")) return new Response("Not found", { status: 404 });

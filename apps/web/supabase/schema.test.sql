@@ -146,6 +146,11 @@ begin
   -- all-time includes the 40-day-old row
   select * into r from public.leaderboard('all', 'value') where handle = 'tm-test-alice';
   if r.api_equiv_usd not between 126.96 and 126.98 then raise exception 'all: alice usd %', r.api_equiv_usd; end if;
+  -- Quarter is a rolling 90-day summary and includes that row; month does not.
+  select * into r from public.leaderboard('quarter', 'value') where handle = 'tm-test-alice';
+  if r.api_equiv_usd not between 126.96 and 126.98 then raise exception 'quarter: alice usd %', r.api_equiv_usd; end if;
+  select * into r from public.leaderboard('month', 'value') where handle = 'tm-test-alice';
+  if r.api_equiv_usd not between 125.96 and 125.98 then raise exception 'month: alice usd %', r.api_equiv_usd; end if;
 
   -- bad input is an error, not an empty board
   begin
@@ -171,6 +176,19 @@ begin
   end if;
   if jsonb_array_length(public.profile_page('tm-test-bob', 'week') -> 'daily') <> 30 then
     raise exception 'profile daily series should have 30 days';
+  end if;
+  if jsonb_array_length(public.profile_page('tm-test-alice', 'quarter') -> 'daily') <> 90 then
+    raise exception 'quarter profile daily series should have 90 UTC dates';
+  end if;
+  if public.profile_page('tm-test-alice', 'quarter') -> 'daily' -> 0 ->> 'day' <> ((now() at time zone 'utc')::date - 89)::text then
+    raise exception 'quarter daily series should start 89 UTC calendar dates before today';
+  end if;
+  if (public.profile_page('tm-test-alice', 'quarter') ->> 'period_days')::numeric <> 90 then
+    raise exception 'quarter profile period_days should be 90';
+  end if;
+  if jsonb_array_length(public.profile_page('tm-test-alice', 'quarter') -> 'models') <> 2
+     or jsonb_array_length(public.profile_page('tm-test-alice', 'month') -> 'models') <> 1 then
+    raise exception 'quarter models should include the 40-day-old model';
   end if;
   if (public.profile_page('tm-test-alice', 'week') ->> 'last_push_at')::timestamptz is distinct from (select h + interval '1 hour' from t_ids) then
     raise exception 'profile last_push_at should be latest recorded device upload';

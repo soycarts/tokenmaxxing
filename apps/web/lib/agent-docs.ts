@@ -214,7 +214,7 @@ export function apiMarkdown(base: string): string {
 
 Base URL: ${base}. Public reads are JSON, need no key, and are cached for 60 seconds (\`Cache-Control: public, s-maxage=60, stale-while-revalidate=300\`). Private profiles never appear in any public response. Be gentle: no bulk scraping of profiles (see ${base}/terms).
 
-Common parameters: \`period\` is \`week\` (last 7 days), \`month\` (last 30 days) or \`all\`. Money is API-equivalent USD at list prices; nobody was billed it.
+Common parameters: \`period\` is \`week\` (last 7 days), \`month\` (last 30 days), \`quarter\` (last 90 days), or \`all\`. Money is API-equivalent USD at list prices; nobody was billed it.
 
 ## GET /api/v1/leaderboard
 
@@ -222,7 +222,7 @@ Top 100 public profiles for a board.
 
 | Param | Values | Default |
 | --- | --- | --- |
-| \`period\` | \`week\` \\| \`month\` \\| \`all\` | \`week\` |
+| \`period\` | \`week\` \\| \`month\` \\| \`quarter\` \\| \`all\` | \`week\` |
 | \`metric\` | \`value\` (API-equivalent USD) \\| \`roi\` (value / plan cost for the period, users with a plan) \\| \`efficiency\` (output tokens per USD, from $5) \\| \`volume\` (tokens) | \`value\` |
 
 ${j(lb)}
@@ -235,7 +235,7 @@ Aggregates for one public profile. \`period\` defaults to \`month\`. 404 \`{ "er
 
 ${j(profile)}
 
-\`plans\` lists, per provider, lines of \`{ plan, qty }\` (plan ids as in \`npx tokenmaxxing-cli plan list\`) or custom lines \`{ plan: "custom", label, monthly, qty }\`. \`plans_monthly_usd\` is Σ price × qty (\`plan_monthly_usd\` is the older name for it); \`plan_period_usd\` prorates it to the period. \`daily\` always covers the last 30 days (UTC). \`granularity\` is how coarse the owner's latest upload was (\`hour\`, \`day\` or \`week\`); coarse rows are drawn on the day their period starts.
+\`plans\` lists, per provider, lines of \`{ plan, qty }\` (plan ids as in \`npx tokenmaxxing-cli plan list\`) or custom lines \`{ plan: "custom", label, monthly, qty }\`. \`plans_monthly_usd\` is Σ price × qty (\`plan_monthly_usd\` is the older name for it); \`plan_period_usd\` prorates it to the period. \`daily\` covers 30 UTC calendar dates including today, or 90 when \`period=quarter\`. Summary periods are rolling windows, so totals can differ. \`granularity\` is how coarse the owner's latest upload was (\`hour\`, \`day\` or \`week\`); coarse rows are drawn on the day their period starts.
 
 \`last_push_at\` is the latest accepted device upload timestamp (UTC), or null before any upload. It is not the time this page was loaded and does not guarantee every device is current. Older servers may omit the field.
 
@@ -257,9 +257,9 @@ The profile card: the value multiple as a gold poster. Pure SVG with no scripts,
 
 | Param | Values | Default |
 | --- | --- | --- |
-| \`size\` | \`sm\` (320 x 96) \\| \`md\` (480 x 160, adds the 30-day bars and top three models) | \`sm\` |
+| \`size\` | \`sm\` (320 x 96) \\| \`md\` (480 x 160, adds dated bars and top three models) | \`sm\` |
 | \`theme\` | \`light\` \\| \`dark\` \\| \`auto\` (follows the viewer's \`prefers-color-scheme\`) | \`auto\` |
-| \`period\` | \`week\` \\| \`month\` \\| \`all\` | \`month\` |
+| \`period\` | \`week\` \\| \`month\` \\| \`quarter\` \\| \`all\` | \`month\` |
 
 ${fence(`[![tokenmaxxing](${base}/card/carter.svg?size=sm&theme=auto)](${base}/u/carter)`, "markdown")}
 
@@ -354,7 +354,7 @@ export function profileMarkdown(p: ProfilePage, base: string): string {
         )
       : "No usage in this period.",
     "",
-    "## Last 30 days",
+    `## Last ${p.daily.length} UTC calendar dates`,
     "",
     table(["Day (UTC)", "Tokens", "At API rates"], p.daily.map((d) => [d.day, new Intl.NumberFormat("en-US").format(d.tokens), formatUsd(d.usd, { cents: true })])),
     "",

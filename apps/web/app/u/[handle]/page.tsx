@@ -21,8 +21,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProfileRoute({ params, searchParams }: Props) {
   const handle = decodeURIComponent((await params).handle).toLowerCase();
   const query = await searchParams;
-  const period = parsePeriod(query.period, "month");
-  const days = query.days === "7" ? 7 : query.days === "30" ? 30 : period === "week" ? 7 : 30;
+  const period = query.days === "90" ? "quarter" : parsePeriod(query.period, "month");
+  const days = query.days === "7" ? 7 : query.days === "30" ? 30 : period === "week" ? 7 : period === "quarter" ? 90 : 30;
   if (!HANDLE_RE.test(handle)) notFound();
 
   const supabase = await createClient();

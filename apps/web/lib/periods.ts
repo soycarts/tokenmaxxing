@@ -1,6 +1,6 @@
-export const PERIODS = ["week", "month", "all"] as const;
+export const PERIODS = ["week", "month", "quarter", "all"] as const;
 export type Period = (typeof PERIODS)[number];
-export const PERIOD_LABEL: Record<Period, string> = { week: "7 days", month: "30 days", all: "All time" };
+export const PERIOD_LABEL: Record<Period, string> = { week: "7 days", month: "30 days", quarter: "90 days", all: "All time" };
 
 export const METRICS = ["value", "roi", "efficiency", "volume"] as const;
 export type Metric = (typeof METRICS)[number];

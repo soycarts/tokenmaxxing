@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProfileView } from "@/components/profile-view";
 import type { ProfilePage } from "./data";
+import { parsePeriod } from "./periods";
 
 const daily = Array.from({ length: 30 }, (_, i) => ({
   day: `2026-09-${String(i + 1).padStart(2, "0")}`,
@@ -33,6 +34,10 @@ const profile = {
 } satisfies ProfilePage;
 
 describe("profile usage dates", () => {
+  it("accepts the 90-day period", () => {
+    expect(parsePeriod("quarter")).toBe("quarter");
+  });
+
   it("renders seven exact UTC dates and token counts with a recorded upload time", () => {
     const html = renderToStaticMarkup(createElement(ProfileView, { p: profile, days: 7 }));
     expect(html).toContain("Last device sync:");
@@ -58,5 +63,21 @@ describe("profile usage dates", () => {
     expect(html).toContain("Weekly upload totals appear on the Monday their week starts.");
     expect(html).toContain("Last 30 calendar dates");
     expect(html).toContain("Week starts (UTC)");
+  });
+
+  it("renders 90 UTC dates with a matching rolling summary and model period", () => {
+    const days90 = Array.from({ length: 90 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 6, 3 + i)).toISOString().slice(0, 10),
+      tokens: i + 1,
+      usd: i + 0.25,
+    }));
+    const html = renderToStaticMarkup(createElement(ProfileView, { p: { ...profile, period: "quarter", daily: days90 } }));
+    expect(html).toContain("Last 90 calendar dates");
+    expect(html).toContain("rolling 90-day window");
+    expect(html).toContain("By model, 90 days");
+    expect(html).toContain('dateTime="2026-07-03"');
+    expect(html).toContain('dateTime="2026-09-30"');
+    expect((html.match(/dateTime="2026-\d\d-\d\d"/g) ?? []).length).toBe(90);
+    expect(html).toContain("period=quarter&amp;days=90#daily");
   });
 });

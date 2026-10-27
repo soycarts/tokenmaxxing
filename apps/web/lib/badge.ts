@@ -65,7 +65,7 @@ export type BadgeStats = {
   rank?: number | null;
 };
 
-const PERIOD_WORD: Record<string, string> = { week: "7d", month: "30d", all: "all time" };
+const PERIOD_WORD: Record<string, string> = { week: "7d", month: "30d", quarter: "90d", all: "all time" };
 
 function money(n: number): string {
   if (n >= 10_000) return `$${(n / 1000).toFixed(1)}k`;

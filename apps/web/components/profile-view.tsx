@@ -11,10 +11,12 @@ import { PERIOD_LABEL, PERIODS } from "@/lib/periods";
 import { describePlans } from "@/lib/plans";
 import type { Sponsor } from "@/lib/sponsors";
 
-export function ProfileView({ p, days = 30, sponsor = null }: { p: ProfilePage; days?: 7 | 30; sponsor?: Sponsor | null }) {
+export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?: 7 | 30 | 90; sponsor?: Sponsor | null }) {
   const roi = roiOf(p.api_equiv_usd, p.plan_period_usd);
   const unpriced = p.models.filter((m) => !m.priced);
-  const visibleDays = p.daily.slice(-days);
+  const selectedDays = days ?? (p.period === "week" ? 7 : p.period === "quarter" ? 90 : 30);
+  const activeDays = selectedDays === 7 ? "7" : selectedDays === 30 ? "30" : "90";
+  const visibleDays = p.daily.slice(-selectedDays);
   const weekly = p.granularity === "week";
   const lastUpload = p.last_push_at === undefined ? "Upload time unavailable" : p.last_push_at ? formatDate(p.last_push_at) : "No uploads yet";
 
@@ -67,7 +69,7 @@ export function ProfileView({ p, days = 30, sponsor = null }: { p: ProfilePage; 
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <p className="text-sm text-ink-2">At API rates: <strong className="display text-xl font-normal text-ink">{formatUsd(visibleDays.reduce((sum, d) => sum + d.usd, 0))}</strong></p>
-            <Chips label="Usage dates" items={[{ value: "7", label: "Last 7 calendar dates" }, { value: "30", label: "Last 30 calendar dates" }]} active={days === 7 ? "7" : "30"} href={(x) => `/u/${p.handle}?period=${p.period}&days=${x}#daily`} />
+            <Chips label="Usage dates" items={[{ value: "7", label: "Last 7 calendar dates" }, { value: "30", label: "Last 30 calendar dates" }, { value: "90", label: "Last 90 calendar dates" }]} active={activeDays} href={(x) => `/u/${p.handle}?period=${x === "90" ? "quarter" : p.period}&days=${x}#daily`} />
           </div>
         </div>
         <div className="sticker mt-4 px-4 pb-3 pt-5 sm:px-6">
@@ -75,7 +77,7 @@ export function ProfileView({ p, days = 30, sponsor = null }: { p: ProfilePage; 
         </div>
         <p className="mt-3 text-sm text-ink-2">
           {weekly ? "Weekly upload totals appear on the Monday their week starts. " : ""}
-          Includes today; {p.period === "all" ? "the summary above covers all time" : `the summary above uses a rolling ${p.period === "week" ? 7 : 30}-day window`}. Values use API list rates.
+          Includes today; {p.period === "all" ? "the summary above covers all time" : `the summary above uses a rolling ${p.period === "week" ? 7 : p.period === "quarter" ? 90 : 30}-day window`}. Values use API list rates.
         </p>
         <div className="sticker mt-4 overflow-hidden">
           <table className="w-full text-sm">

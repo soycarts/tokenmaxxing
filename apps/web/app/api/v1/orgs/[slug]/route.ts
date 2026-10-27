@@ -6,7 +6,7 @@ import { PERIODS, SLUG_RE, type Period } from "@/lib/periods";
 export async function GET(request: Request, ctx: { params: Promise<{ slug: string }> }) {
   const slug = decodeURIComponent((await ctx.params).slug).toLowerCase();
   const period = (new URL(request.url).searchParams.get("period") ?? "month") as Period;
-  if (!PERIODS.includes(period)) return json({ error: "period must be week, month or all" }, { status: 400 });
+  if (!PERIODS.includes(period)) return json({ error: "period must be week, month, quarter or all" }, { status: 400 });
   if (!SLUG_RE.test(slug)) return json({ error: "not_found" }, { status: 404, cache: PUBLIC_CACHE });
 
   const res = await getOrgPage(slug, period);

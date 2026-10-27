@@ -5,7 +5,7 @@ import { siteUrl } from "@/lib/env";
 import { parsePeriod } from "@/lib/periods";
 
 /**
- * GET /embed/{handle}?period=week|month|all&theme=light|dark|auto: the md card as a page for
+ * GET /embed/{handle}?period=week|month|quarter|all&theme=light|dark|auto: the md card as a page for
  * an <iframe>. Framable from anywhere (frame-ancestors *; no X-Frame-Options).
  */
 export async function GET(request: Request, ctx: { params: Promise<{ handle: string }> }) {
