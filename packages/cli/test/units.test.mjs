@@ -70,13 +70,13 @@ test('BoundedSet evicts least-recently-seen keys', () => {
   assert.deepEqual(s.toJSON(), ['c', 'a', 'd']);
 });
 
-test('push batches at 5000 rows and filters by lastPushedTs', () => {
+test('push batches at 500 rows and filters by lastPushedTs', () => {
   const rows = [];
-  for (let i = 0; i < 12001; i++) rows.push(emptyBucket(new Date(Date.UTC(2026, 0, 1) + i * 3600e3).toISOString().slice(0, 13) + ':00:00Z', 'claude', 'm'));
+  for (let i = 0; i < 1201; i++) rows.push(emptyBucket(new Date(Date.UTC(2026, 0, 1) + i * 3600e3).toISOString().slice(0, 13) + ':00:00Z', 'claude', 'm'));
   const plan = planPush(rows);
-  assert.equal(PUSH_BATCH, 5000);
-  assert.deepEqual(plan.batches.map((b) => b.length), [5000, 5000, 2001]);
-  assert.equal(planPush(rows, rows[12000].ts).rows.length, 1);
+  assert.equal(PUSH_BATCH, 500);
+  assert.deepEqual(plan.batches.map((b) => b.length), [500, 500, 201]);
+  assert.equal(planPush(rows, rows[1200].ts).rows.length, 1);
   assert.match(linkCode(), /^[A-HJ-NP-Z2-9]{8}$/);
 });
 

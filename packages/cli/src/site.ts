@@ -8,7 +8,9 @@ import type { Bucket } from './types.js';
 import { tmxHome } from './paths.js';
 import { join } from 'node:path';
 
-export const PUSH_BATCH = 5000;
+// Keep each request to one server-side upsert chunk. Large backfills otherwise hold the
+// serverless request open long enough to time out even when the payload is under its size cap.
+export const PUSH_BATCH = 500;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 
 export function linkCode(): string {

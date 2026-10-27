@@ -1,6 +1,6 @@
 {
   "name": "tokenmaxxing-cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "See how much API-equivalent value your AI coding subscriptions deliver. Reads local Claude Code / Codex / Gemini CLI logs only. Zero dependencies, no telemetry.",
   "type": "module",
   "bin": {

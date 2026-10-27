@@ -96,6 +96,9 @@ Notes:
   writes at the 1-hour rate.
 - `--site` (or `TOKENMAXXING_SITE`) points `link`/`push` at another server, e.g. `http://localhost:3000`.
 - To upload automatically, first link and select `granularity`, then run `tokenmaxxing schedule install --push`.
+  CLI 0.1.2 sends at most 500 rows per request so historical backfills stay within the site's request
+  duration; the site API still accepts up to 5000 rows. Reinstall an existing schedule to update its
+  copied CLI before a large upload.
   The default cadence is every 30 minutes. Choose `--interval 1h`, `1d`, or `1w` to change it;
   `1w` runs Monday at 00:00 local time. Reinstall with a different interval to change the schedule.
   The CLI shows the scheduler change and asks before applying it; `--yes` skips the prompt. The job copies

@@ -2,6 +2,8 @@
 
 Automatic uploads are available in `tokenmaxxing-cli` 0.1.1 and later. Check `npx tokenmaxxing-cli@latest --version` before installing a schedule.
 
+For a large historical upload, use CLI 0.1.2 or later. It sends at most 500 rows per request while the site API continues to accept up to 5000. Reinstall an existing schedule with the current CLI to refresh its copied runtime before a large backfill.
+
 First, run `npx tokenmaxxing-cli@latest init` to inspect your local report. Choose how much timing detail to share with `npx tokenmaxxing-cli@latest granularity set hour|day|week` (hourly is the default). Run `npx tokenmaxxing-cli@latest link`, open its URL, and approve the device in your account. Linking alone does not upload usage.
 
 If you use several Claude Code config directories, inspect the saved roots with `tokenmaxxing sources list` and add each distinct config root with `tokenmaxxing sources add claude /path/to/root`. Each root must contain `projects/`; the command skips aliases to a directory already configured. Run `tokenmaxxing sync` to include their logs. Totals combine all Claude roots under one source and do not show which account produced a row. These commands stay local and do not trigger an upload. The next upload resends historical rows from all configured roots using ordinary row upserts. If you already have a schedule, reinstall it with the current CLI before its next run so the saved runtime knows to wait for a completed sync.
