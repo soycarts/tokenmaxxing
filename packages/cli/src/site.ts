@@ -1,8 +1,12 @@
 import type { Granularity } from './config.js';
-import { randomBytes } from 'node:crypto';
-import { saveConfig, siteUrl, type Config } from './config.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { loadConfig, saveConfig, siteUrl, type Config } from './config.js';
+import { loadCursors } from './cursors.js';
 import { cleanRow, loadBuckets, sortRows } from './store.js';
 import type { Bucket } from './types.js';
+import { tmxHome } from './paths.js';
+import { join } from 'node:path';
 
 export const PUSH_BATCH = 5000;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
@@ -25,6 +29,43 @@ function describeNetError(e: unknown, url: string): string {
 
 export class SiteError extends Error {}
 
+function acquirePushLock(): (() => void) {
+  mkdirSync(tmxHome(), { recursive: true, mode: 0o700 });
+  const path = join(tmxHome(), 'push.lock');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(path, 'wx', 0o600);
+      writeSync(fd, String(process.pid)); closeSync(fd);
+      return () => rmSync(path, { force: true });
+    } catch (e: any) {
+      if (e?.code !== 'EEXIST') throw e;
+      let owner = 0;
+      try { owner = Number(readFileSync(path, 'utf8')); } catch { /* raced removal */ }
+      if (owner > 0) {
+        try { process.kill(owner, 0); } catch (err: any) {
+          if (err?.code === 'ESRCH') { rmSync(path, { force: true }); continue; }
+        }
+      }
+      throw new SiteError('Another upload is running. Try again after it finishes.');
+    }
+  }
+  throw new SiteError('Could not acquire upload lock.');
+}
+
+export function tokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function checkedPushSite(raw: string): string {
+  let u: URL;
+  try { u = new URL(raw); } catch { throw new SiteError('Invalid site URL.'); }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if ((u.protocol !== 'https:' && !(loopback && u.protocol === 'http:')) || u.username || u.password || u.search || u.hash || u.pathname !== '/') {
+    throw new SiteError('Push site must be an HTTPS origin (HTTP is allowed only for loopback development).');
+  }
+  return u.origin;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface LinkOptions {
@@ -37,7 +78,7 @@ export interface LinkOptions {
 /** Print the sign-in URL, poll the site until it hands back { token, handle }, store both. */
 export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handle?: string }> {
   const log = opts.log ?? console.log;
-  const site = siteUrl(cfg, opts.site);
+  const site = checkedPushSite(siteUrl(cfg, opts.site));
   const interval = opts.intervalMs ?? Number(process.env.TOKENMAXXING_POLL_MS ?? 3000);
   const timeout = opts.timeoutMs ?? 5 * 60 * 1000;
   const code = linkCode();
@@ -48,7 +89,7 @@ export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handl
   while (Date.now() < deadline) {
     let res: Response;
     try {
-      res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      res = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
     } catch (e) {
       throw new SiteError(describeNetError(e, url));
     }
@@ -65,6 +106,7 @@ export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handl
         /* not json yet */
       }
       if (body && typeof body.token === 'string' && body.token) {
+        delete cfg.site.autoPush;
         cfg.site = { ...cfg.site, url: site, token: body.token, handle: typeof body.handle === 'string' ? body.handle : undefined };
         saveConfig(cfg);
         log(`Linked${cfg.site.handle ? ` as @${cfg.site.handle}` : ''}. Run \`tokenmaxxing push\` to publish your buckets.`);
@@ -138,23 +180,40 @@ export interface PushOptions {
   site?: string;
   dryRun?: boolean;
   log?: (s: string) => void;
+  /** Require the recorded unattended approval throughout the upload. */
+  auto?: boolean;
 }
 
 export async function push(cfg: Config, opts: PushOptions = {}): Promise<number> {
   const log = opts.log ?? console.log;
-  const site = siteUrl(cfg, opts.site);
+  let site = checkedPushSite(siteUrl(cfg, opts.site));
   if (!cfg.site.token && !opts.dryRun) {
     throw new SiteError('Not linked. Run `tokenmaxxing link` first.');
   }
-  const { rows } = await loadBuckets();
+  const unlock = opts.dryRun ? undefined : acquirePushLock();
+  try {
+  // Adding a source may introduce older hours. Wait for a sync that used that exact source
+  // configuration, then upsert the full local history without deleting existing site rows.
+  if (!opts.dryRun) {
+    cfg = loadConfig();
+    if (!cfg.site.token) throw new SiteError('Not linked. Run `tokenmaxxing link` first.');
+    site = checkedPushSite(siteUrl(cfg, opts.site));
+  }
+  const sourceBackfill = cfg.site.pendingSourceBackfillRevision;
+  if (sourceBackfill && (loadCursors().sourceRevision ?? 0) < sourceBackfill)
+    throw new SiteError('A new source root needs a completed sync before upload. Run `tokenmaxxing sync` and retry.');
+  const sourceRevision = cfg.sourceRevision ?? 0;
   const granularity: Granularity = opts.granularity ?? cfg.site.granularity ?? 'hour';
   if (opts.granularity && opts.granularity !== cfg.site.granularity) {
     cfg.site.granularity = opts.granularity;
     saveConfig(cfg);
   }
+  const { rows } = await loadBuckets();
+  if (!opts.dryRun && (loadConfig().sourceRevision ?? 0) !== sourceRevision)
+    throw new SiteError('Source roots changed during upload planning. Retry after `tokenmaxxing sync`.');
   // Changing granularity (or --all) replaces everything the site holds for this device.
-  const replace = opts.all || (cfg.site.lastPushedGranularity ?? 'hour') !== granularity;
-  const plan = planPush(rows.values(), replace ? undefined : cfg.site.lastPushedTs, granularity);
+  const replace = opts.all || !!cfg.site.replacePending || (cfg.site.lastPushedGranularity ?? 'hour') !== granularity;
+  const plan = planPush(rows.values(), replace || sourceBackfill ? undefined : cfg.site.lastPushedTs, granularity);
   let earliestRejected: string | undefined;
   if (!plan.rows.length) {
     log('Nothing to push.');
@@ -170,13 +229,29 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     plan.batches.forEach((b, i) => log(JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replace && i === 0 ? { replaceDevice: true } : {}), rows: b })));
     return 0;
   }
+  const identity = tokenHash(cfg.site.token!);
+  const checkCurrent = (): Config => {
+    const current = loadConfig();
+    if (!current.site.token || tokenHash(current.site.token) !== identity || checkedPushSite(current.site.url) !== checkedPushSite(cfg.site.url))
+      throw new SiteError('Linked site or account changed during push. Upload stopped.');
+    if (opts.auto) {
+      const a = current.site.autoPush;
+      if (process.env.TOKENMAXXING_SITE || !a || a.url !== site || a.tokenHash !== identity || a.granularity !== granularity || (current.site.granularity ?? 'hour') !== granularity)
+        throw new SiteError('Automatic upload approval changed during push. Upload stopped.');
+    }
+    return current;
+  };
+  checkCurrent();
+  if (replace) { const current = checkCurrent(); current.site.replacePending = true; saveConfig(current); }
   log('(run `tokenmaxxing push --dry-run` to print every row without sending)');
   let sent = 0;
   for (const [bi, batch] of plan.batches.entries()) {
+    checkCurrent();
     let res: Response;
     try {
       res = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.site.token}` },
         body: JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replace && bi === 0 ? { replaceDevice: true } : {}), rows: batch }),
         signal: AbortSignal.timeout(60000),
@@ -193,7 +268,14 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     } catch {
       /* no body */
     }
+    const ackValid = body && Number.isInteger(body.accepted) && body.accepted >= 0 && body.accepted <= batch.length
+      && Array.isArray(body.rejected) && body.accepted + body.rejected.length === batch.length
+      && body.rejected.every((r: any) => Number.isInteger(r?.index) && r.index >= 0 && r.index < batch.length)
+      && new Set(body.rejected.map((r: any) => r.index)).size === body.rejected.length;
+    if ((opts.auto || sourceBackfill) && !ackValid)
+      throw new SiteError('Upload received an invalid acknowledgement. It will retry on the next run.');
     const rejected: Array<{ index?: number }> = Array.isArray(body?.rejected) ? body.rejected : [];
+    if (opts.auto && rejected.length) throw new SiteError(`Scheduled upload rejected ${rejected.length} rows. It will retry on the next run.`);
     if (rejected.length) {
       log(`Site rejected ${rejected.length} of ${batch.length} rows in this batch (kept the rest):`);
       for (const r of rejected.slice(0, 5)) log(`  ${JSON.stringify(r)}`);
@@ -206,11 +288,20 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     sent += batch.length - rejected.length;
     // Never advance the high-water mark past a rejected period, so the next push retries it.
     const mark = bi === plan.batches.length - 1 ? (plan.maxHourlyTs ?? batch.at(-1)!.ts) : batch.at(-1)!.ts;
-    cfg.site.lastPushedTs = earliestRejected && earliestRejected < mark ? earliestRejected : mark;
-    cfg.site.lastPushedGranularity = granularity;
-    saveConfig(cfg);
+    const current = checkCurrent();
+    current.site.lastPushedTs = earliestRejected && earliestRejected < mark ? earliestRejected : mark;
+    if (bi === plan.batches.length - 1) {
+      current.site.lastPushedGranularity = granularity;
+      if (!earliestRejected && rejected.length === 0) {
+        delete current.site.replacePending;
+        if (sourceBackfill && current.site.pendingSourceBackfillRevision === sourceBackfill)
+          delete current.site.pendingSourceBackfillRevision;
+      }
+    }
+    saveConfig(current);
   }
   if (earliestRejected) log(`Some rows were rejected; the next push retries from ${earliestRejected}. Run \`tokenmaxxing push --all\` to resend everything.`);
   log(`Pushed ${sent} rows.`);
   return sent;
+  } finally { unlock?.(); }
 }

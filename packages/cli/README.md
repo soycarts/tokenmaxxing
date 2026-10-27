@@ -35,8 +35,8 @@ The package name is `tokenmaxxing-cli`; the command it installs is `tokenmaxxing
   project names are never stored.
 - **Never touches sign-in data.** No keychain access, no auth or token files of any tool, no provider
   API calls. A test fails the build if the source ever mentions them.
-- **No telemetry.** Nothing leaves your machine unless you run `tokenmaxxing push`, which prints exactly
-  what it will send (hourly bucket rows: timestamp, source, model, token counts) before sending it.
+- **Uploads are opt-in.** Nothing leaves your machine unless you run `tokenmaxxing push` or explicitly install
+  `schedule install --push`. Uploads contain bucket timestamps, source, model and token counts.
 - **Never edits other tools' configs** unless you run `tokenmaxxing hook install` and confirm the diff.
 - **Zero runtime dependencies.** Pricing is a bundled snapshot of LiteLLM + models.dev; unknown models
   are listed as *unpriced*, never silently counted as $0.
@@ -50,6 +50,8 @@ offsets so each `sync` only reads what's new).
 ```
 tokenmaxxing init                          detect tools, write config, first sync, print report
 tokenmaxxing sync [--quiet]                incremental parse of all detected sources
+tokenmaxxing sources list                 show the log roots saved in local configuration
+tokenmaxxing sources add claude <root>    add an existing Claude Code config root without re-running init
 tokenmaxxing report [--since 7d|30d|YYYY-MM-DD] [--json] [--by model|source|day]
 tokenmaxxing plan set <provider> <plan> [xN]   replace a provider's plans (qty N, default 1)
 tokenmaxxing plan add <provider> <plan> [xN]   add a line; several plans per provider add up
@@ -67,7 +69,8 @@ tokenmaxxing push [--site URL] [--dry-run] [--all] [--granularity hour|day|week]
 tokenmaxxing granularity [set hour|day|week]  hour (default) uploads hourly rows; day or week uploads
                                            totals only, so the site never sees which hours you work
 tokenmaxxing hook install|uninstall|status [--yes]      Claude Code Stop hook + Codex notify hook running `sync`
-tokenmaxxing schedule install|uninstall|status [--yes]  launchd (macOS) / cron (Linux), every 30 min
+tokenmaxxing schedule install [--interval 30m|1h|1d|1w] [--push] [--yes]
+tokenmaxxing schedule status|uninstall [--yes]       local calendar sync; --push also uploads
 tokenmaxxing doctor                        paths found, files scanned, cursor state, pricing snapshot date
 tokenmaxxing --version
 ```
@@ -76,6 +79,15 @@ ROI = API-equivalent cost for the period ÷ (plan price × days ÷ 30.4375).
 
 Notes:
 
+- For several Claude Code config directories on one machine, run `tokenmaxxing sources list`, then
+  `tokenmaxxing sources add claude /path/to/another-claude-config` for each distinct root that contains
+  a `projects/` directory. Run `tokenmaxxing sync` afterward. Aliases to the same `projects/` directory
+  are skipped. All Claude usage is aggregated under the `claude` source; the CLI does not identify or
+  report individual Claude accounts. Adding a root changes local collection only and does not upload.
+  The next upload resends the local history to include older usage from the new root, using ordinary
+  row upserts. Run `sync` before a manual upload. If a schedule is already installed, reinstall it
+  with the current CLI so its saved runtime handles the backfill safely.
+
 - Cursor is detected but excluded from totals: its local database has no token counts.
 - `verify` groups by local calendar day because that is how `ccusage` groups. It checks input and cache tokens
   at 1%; output is informational and expected higher, because ccusage counts only the first line of a message
@@ -83,6 +95,18 @@ Notes:
   by design: ccusage prices every cache write at the 5-minute rate; tokenmaxxing prices 1-hour cache
   writes at the 1-hour rate.
 - `--site` (or `TOKENMAXXING_SITE`) points `link`/`push` at another server, e.g. `http://localhost:3000`.
+- To upload automatically, first link and select `granularity`, then run `tokenmaxxing schedule install --push`.
+  The default cadence is every 30 minutes. Choose `--interval 1h`, `1d`, or `1w` to change it;
+  `1w` runs Monday at 00:00 local time. Reinstall with a different interval to change the schedule.
+  The CLI shows the scheduler change and asks before applying it; `--yes` skips the prompt. The job copies
+  the current built CLI into private local storage, so it never runs `npx` or fetches newer code unattended.
+  Approval is bound to the linked site, account token and upload granularity. If any change, automatic uploads
+  pause until you reinstall with `--push`. Installation does not run a sync immediately. macOS launchd may run
+  on wake after a missed time; Linux cron skips missed times while offline. Failed runs retry at the next scheduled
+  time. `schedule status` reports the cadence and installed/loaded state on macOS; failures
+  are written to `~/.tokenmaxxing/schedule.log`; `schedule status` also shows the last run result and time.
+  `schedule uninstall --yes` removes the job and approval. Re-run `schedule install` to update the copied CLI.
+- Upload requests require HTTPS, except HTTP to a loopback server for development. Redirects are rejected.
 - Changing granularity (or `push --all`) tells the site to replace every row it holds for this device, so
   switching between hourly and daily totals never double counts. The current day or week is resent on each
   push until it is complete.

@@ -75,6 +75,8 @@ export type ProfilePage = {
   sources: string[];
   /** How coarse the latest push was. Absent before the v0.2 schema is applied. */
   granularity?: "hour" | "day" | "week";
+  /** Latest recorded device upload. Null until a device has pushed; absent on older schemas. */
+  last_push_at?: string | null;
   models: ProfileModel[];
   daily: { day: string; usd: number; tokens: number }[];
 };

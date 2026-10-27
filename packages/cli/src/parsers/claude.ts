@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { BoundedSet } from '../dedup.js';
 import { hourOf } from '../bucket.js';
@@ -15,10 +15,16 @@ const SUBAGENTS = `${sep}subagents${sep}`;
 const MAX_PENDING = 50;
 
 /** All Claude Code transcript files (including subagents/) under each root's projects/ dir. */
-export async function claudeFiles(roots: string[]): Promise<string[]> {
+export async function claudeFiles(roots: string[], strict = false): Promise<string[]> {
   const out: string[] = [];
+  const seenProjects = new Set<string>();
   for (const root of roots) {
-    out.push(...(await walkFiles(join(root, 'projects'), (n) => n.endsWith('.jsonl'))));
+    const projects = join(root, 'projects');
+    let canonical: string;
+    try { canonical = await realpath(projects); } catch (e) { if (strict) throw e; continue; }
+    if (seenProjects.has(canonical)) continue;
+    seenProjects.add(canonical);
+    out.push(...(await walkFiles(projects, (n) => n.endsWith('.jsonl'), strict)));
   }
   return [...new Set(out)];
 }
@@ -89,7 +95,7 @@ export async function parse(ctx: ParseContext): Promise<Bucket[]> {
   const conv = new BoundedSet(DEDUP_LIMIT, cursor.convDedup ?? []);
   // Per-key contributions: every key seen this run, plus the most recent keys from earlier syncs.
   const contribs = loadRecent(cursor.recent);
-  const list = await claudeFiles(ctx.paths);
+  const list = await claudeFiles(ctx.paths, !!ctx.strict);
   const live = new Set(list);
 
   for (const file of list) {
@@ -97,7 +103,8 @@ export async function parse(ctx: ParseContext): Promise<Bucket[]> {
     let st;
     try {
       st = await stat(file);
-    } catch {
+    } catch (e) {
+      if (ctx.strict) throw e;
       continue;
     }
     const prev: FileCursor | undefined = cursor.files[file];
@@ -186,7 +193,8 @@ export async function parse(ctx: ParseContext): Promise<Bucket[]> {
           end = st.size;
         }
       }
-    } catch {
+    } catch (e) {
+      if (ctx.strict) throw e;
       continue; // unreadable file: leave cursor untouched, retry next sync
     }
     const next: FileCursor = { size: st.size, mtimeMs: st.mtimeMs, offset: end };

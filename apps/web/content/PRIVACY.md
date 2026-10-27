@@ -1,18 +1,18 @@
 # Privacy policy
 
-Effective 22 September 2026. Controller: Bountify, Inc. Contact: privacy@tokenmaxxing.fyi.
+Effective 28 October 2026. Controller: Bountify, Inc. Contact: privacy@tokenmaxxing.fyi.
 
 ## The short version
 
-tokenmaxxing.fyi receives hourly token counts per AI model from a small tool you run on your own machine. It never receives your prompts, your code, your file paths, your project names, or your credentials. Everything you upload is deleted when you delete your account. We publish statistics only in aggregate, never about one person.
+tokenmaxxing.fyi receives hourly, daily or weekly token counts per AI model from a small tool you run on your own machine. It never receives your prompts, your code, your file paths, your project names, or your credentials. Everything you upload is deleted when you delete your account. We publish statistics only in aggregate, never about one person.
 
 ## What the CLI reads on your machine
 
-`tokenmaxxing-cli` reads the local session logs that Claude Code, Codex and Gemini CLI already write to your home directory. From each log entry it keeps only: a timestamp rounded to the hour, the tool (source), the model name, and token counts (input, cache read, cache write, output, reasoning), plus a count of requests and conversations. It does not read your credentials, API keys, OAuth tokens or keychain. It does not edit your tools' configuration unless you run `tokenmaxxing hook install` yourself. It sends nothing anywhere until you run `tokenmaxxing link` and `tokenmaxxing push`. The CLI is open source; you can read exactly what it does.
+`tokenmaxxing-cli` reads the local session logs that Claude Code, Codex and Gemini CLI already write to your home directory. From each log entry it keeps only: a timestamp rounded to the hour, the tool (source), the model name, and token counts (input, cache read, cache write, output, reasoning), plus a count of requests and conversations. It does not read your credentials, API keys, OAuth tokens or keychain. It does not edit your tools' configuration unless you run `tokenmaxxing hook install` yourself. Linking alone does not upload usage. Uploads begin when you run `tokenmaxxing push` or explicitly enable a push schedule with `tokenmaxxing schedule install --push` after linking. Ordinary schedules and hooks run local `sync` only. The CLI is open source; you can read exactly what it does.
 
 ## What we receive and store
 
-When you push, we receive the rows described above at the granularity you chose in the CLI (hourly by default, or daily or weekly totals if you prefer not to reveal when you work), together with a random device id the CLI generated. When you sign in with GitHub we receive your GitHub id, login, display name, email address and avatar URL from GitHub. We store the handle you choose, whether your profile is public, and any subscription plans you tell us you have, which we use only to compute a value multiple.
+When you push manually or enable automatic uploads, we receive the rows described above at the granularity you chose in the CLI (hourly by default, or daily or weekly totals if you prefer not to reveal when you work), together with a random device id the CLI generated. A push schedule syncs and uploads at your chosen interval (every 30 minutes by default, or hourly, daily or weekly) until you uninstall it. The interval controls when data is sent; upload granularity separately controls how much timing detail each row reveals. A weekly job can still send hourly rows if you leave the default granularity in place. You can check or remove the schedule on your machine with `tokenmaxxing schedule status` or `tokenmaxxing schedule uninstall`, and revoke the device on your Account page to reject future uploads. When you sign in with GitHub we receive your GitHub id, login, display name, email address and avatar URL from GitHub. We store the handle you choose, whether your profile is public, and any subscription plans you tell us you have, which we use only to compute a value multiple.
 
 We do not receive: prompts, responses, code, file paths, project or repository names, git branches, IP-derived location beyond what our hosting provider logs for security, or anything typed into your tools.
 

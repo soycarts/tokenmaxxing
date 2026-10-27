@@ -10,7 +10,7 @@ import { emptyBucket, hourOf } from '../dist/bucket.js';
 import { BoundedSet } from '../dist/dedup.js';
 import { planPush, PUSH_BATCH, linkCode } from '../dist/site.js';
 import { addCodexNotify, removeCodexNotify, addClaudeHook, removeClaudeHook } from '../dist/hook.js';
-import { launchdPlist, cronLine } from '../dist/schedule.js';
+import { launchdPlist, cronLine, parseScheduleInterval } from '../dist/schedule.js';
 import { lineDiff } from '../dist/prompt.js';
 import { tmp } from './helpers.mjs';
 
@@ -95,11 +95,28 @@ test('claude hook add/remove round-trips', () => {
   assert.deepEqual(removeClaudeHook(addClaudeHook({})), {});
 });
 
-test('schedule definitions run sync every 30 minutes', () => {
-  const plist = launchdPlist('/opt/node/bin/npx', '/opt/node/bin', '/Users/x/.tokenmaxxing');
-  assert.match(plist, /<integer>1800<\/integer>/);
-  assert.match(plist, /<string>tokenmaxxing-cli<\/string>\n {4}<string>sync<\/string>/);
-  assert.match(cronLine('/usr/bin/npx', '/usr/bin'), /^\*\/30 \* \* \* \* .*tokenmaxxing-cli sync --quiet/);
+test('schedule definitions use local calendar cadences and upload only with opt-in', () => {
+  const plist = launchdPlist('/opt/node/bin/node', '/Users/x/.tokenmaxxing/scheduled-cli', '/Users/x/.tokenmaxxing', false);
+  assert.match(plist, /<key>StartCalendarInterval<\/key><array><dict><key>Minute<\/key><integer>0<\/integer><\/dict><dict><key>Minute<\/key><integer>30<\/integer><\/dict><\/array>/);
+  assert.doesNotMatch(plist, /RunAtLoad|StartInterval/);
+  assert.match(plist, /scheduled-cli\/dist\/cli\.js<\/string><string>scheduled-run<\/string>/);
+  assert.doesNotMatch(plist, /--push|npx/);
+  assert.match(launchdPlist('/usr/bin/node', '/runtime', '/data', true), /<string>--push<\/string>/);
+  assert.match(cronLine('/usr/bin/node', '/runtime'), /^\*\/30 \* \* \* \* .*scheduled-run.*# tokenmaxxing sync$/);
+  assert.doesNotMatch(cronLine('/usr/bin/node', '/runtime'), /--push|npx/);
+  for (const [interval, cron, calendar] of [
+    ['1h', '0 * * * *', '<key>Minute</key><integer>0</integer>'],
+    ['1d', '0 0 * * *', '<key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer>'],
+    ['1w', '0 0 * * 1', '<key>Weekday</key><integer>1</integer><key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer>'],
+  ]) {
+    assert.ok(cronLine('/usr/bin/node', '/runtime', undefined, true, interval).startsWith(`${cron} `));
+    const body = launchdPlist('/usr/bin/node', '/runtime', '/data', true, undefined, interval);
+    assert.ok(body.includes(calendar));
+    assert.doesNotMatch(body, /RunAtLoad|StartInterval/);
+  }
+  assert.equal(parseScheduleInterval(undefined), '30m');
+  for (const bad of [true, '', '0m', '20m', '2h', '7d', '30', '1W'])
+    assert.throws(() => parseScheduleInterval(bad), /--interval must be one of/);
 });
 
 test('lineDiff marks additions and removals', () => {

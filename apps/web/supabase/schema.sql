@@ -657,6 +657,11 @@ begin
     'cache_read_ratio', v_ratio,
     'unpriced_tokens', v_unpriced,
     'sources', to_jsonb(v_sources),
+    -- Device push timestamps record the last received upload, independently of page renders
+    -- and the cron endpoint (which only cleans up link codes).
+    'last_push_at', (
+      select max(d.last_push_at) from public.devices d where d.user_id = pr.id
+    ),
     -- v0.2: how coarse the rows from the most recently pushed device are (hour|day|week).
     'granularity', coalesce((
       select b.granularity from public.buckets b

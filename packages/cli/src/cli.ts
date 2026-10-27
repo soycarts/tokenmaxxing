@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { configExists, loadConfig, saveConfig, type Config } from './config.js';
 import { isGranularity } from './config.js';
 import { detect, detectionToSources } from './detect.js';
+import { isDir } from './fsutil.js';
 import { doctor } from './doctor.js';
 import { fmtInt, fmtPrice, table } from './format.js';
 import { hookCommand } from './hook.js';
@@ -12,7 +14,7 @@ import {
   type PlanLine,
 } from './plans.js';
 import { buildReport, renderReport, reportJson, type GroupBy } from './report.js';
-import { scheduleCommand } from './schedule.js';
+import { approvedAutoPush, recordScheduleRun, scheduleCommand } from './schedule.js';
 import { link, push, SiteError } from './site.js';
 import { loadBuckets } from './store.js';
 import { sync, type SyncResult } from './sync.js';
@@ -27,6 +29,8 @@ Usage: tokenmaxxing <command> [options]
 
   init                               detect tools, write config, first sync, print report
   sync [--quiet]                     incremental parse of all detected sources
+  sources list                       show configured local log roots
+  sources add claude <root>          add an existing Claude Code log root; run sync to collect it
   report [--since 7d|30d|YYYY-MM-DD] [--json] [--by model|source|day]
   plan set <provider> <plan> [xN]    replace a provider's plans, e.g. plan set claude max-20x x5 · plan set openai pro
   plan add <provider> <plan> [xN]    add a line, e.g. plan add claude pro · plan add openai custom 100 "Codex $100"
@@ -38,7 +42,9 @@ Usage: tokenmaxxing <command> [options]
                                      upload bucket rows (opt-in); prints what is sent; --all resends everything
   granularity [set hour|day|week]    how coarse uploaded rows are (default hour; day/week hide your working hours)
   hook install|uninstall|status [--yes]      opt-in Claude Code Stop / Codex notify hook
-  schedule install|uninstall|status [--yes]  run sync every 30 min (launchd / cron)
+  schedule install [--interval 30m|1h|1d|1w] [--push] [--yes]
+                                     local calendar sync (default 30m); --push opts into upload
+  schedule status|uninstall [--yes]
   doctor                             paths, files scanned, cursor state, pricing snapshot
   --version
 
@@ -50,7 +56,7 @@ interface Args {
   flags: Record<string, string | boolean>;
 }
 
-const VALUE_FLAGS = new Set(['since', 'by', 'site', 'qty']);
+const VALUE_FLAGS = new Set(['since', 'by', 'site', 'qty', 'interval']);
 
 export function parseArgs(argv: string[]): Args {
   const out: Args = { pos: [], flags: {} };
@@ -132,6 +138,62 @@ async function main(argv: string[]): Promise<number> {
       if (!quiet) console.log(r.skippedLocked ? 'Another sync is already running.' : syncSummary(r));
       return 0;
     }
+    case 'sources': {
+      const [sub, source, path, ...extra] = a.pos;
+      if (sub === 'list' && !source) {
+        const cfg = loadConfig();
+        if (!configExists()) console.log('No config yet. Run `tokenmaxxing init` or add a Claude root.');
+        for (const name of SOURCES) {
+          const sc = cfg.sources[name];
+          console.log(`${name}: ${sc?.enabled ? 'enabled' : 'disabled'}`);
+          for (const root of sc?.paths ?? []) console.log(`  ${root}`);
+        }
+        return 0;
+      }
+      if (sub === 'add' && source === 'claude' && path && extra.length === 0) {
+        const root = resolve(path);
+        const projects = join(root, 'projects');
+        if (!isDir(projects)) throw new UsageError(`Claude log root must contain a readable projects directory: ${root}`);
+        let canonical: string;
+        try { canonical = realpathSync(projects); }
+        catch { throw new UsageError(`Cannot resolve Claude projects directory: ${projects}`); }
+        const cfg = loadConfig();
+        const roots = cfg.sources.claude.paths;
+        for (const existing of roots) {
+          try {
+            if (realpathSync(join(existing, 'projects')) === canonical) {
+              console.log(`Already configured through ${existing}; ${root} points to the same Claude projects directory.`);
+              return 0;
+            }
+          } catch { /* a missing old root cannot be an alias of this one */ }
+        }
+        roots.push(root);
+        cfg.sources.claude.enabled = true;
+        cfg.sourceRevision = (cfg.sourceRevision ?? 0) + 1;
+        cfg.site.pendingSourceBackfillRevision = cfg.sourceRevision;
+        // Also make older installed schedulers resend all rows after their next sync.
+        delete cfg.site.lastPushedTs;
+        saveConfig(cfg);
+        console.log(`Added Claude log root ${root}. Run \`tokenmaxxing sync\` to collect it. The next upload will resend all local rows to include historical usage; no upload was started.`);
+        console.log('If a schedule is installed, reinstall it with the current CLI before its next run so the saved runtime handles source backfill.');
+        return 0;
+      }
+      throw new UsageError('Usage: sources list | sources add claude <root>');
+    }
+    case 'scheduled-run': {
+      const auto = !!a.flags.push;
+      if (auto) approvedAutoPush();
+      const cfg = ensureConfig(true);
+      const r = await sync(cfg);
+      if (r.skippedLocked) throw new UsageError('Scheduled sync skipped because another sync is running; upload skipped.');
+      if (auto) {
+        const approved = approvedAutoPush();
+        await push(loadConfig(), { site: approved.site, granularity: approved.granularity, auto: true, log: () => {} });
+      }
+      recordScheduleRun('success', auto ? 'sync + upload' : 'local sync');
+      console.log(`Scheduled ${auto ? 'sync + upload' : 'sync'} completed ${new Date().toISOString()}.`);
+      return 0;
+    }
     case 'report': {
       const cfg = ensureConfig(false);
       return printReport(cfg, a);
@@ -189,7 +251,7 @@ async function main(argv: string[]): Promise<number> {
     case 'hook':
       return hookCommand(a.pos[0], { yes });
     case 'schedule':
-      return scheduleCommand(a.pos[0], { yes });
+      return scheduleCommand(a.pos[0], { yes, push: !!a.flags.push, interval: a.flags.interval });
     case 'doctor':
       return doctor(VERSION);
     default:
@@ -274,7 +336,10 @@ main(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (e) => {
-    if (e instanceof SiteError || e instanceof UsageError) console.error(`tokenmaxxing: ${e.message}`);
+    if (process.argv[2] === 'scheduled-run') {
+      try { recordScheduleRun('failed', process.argv.includes('--push') ? 'sync + upload' : 'local sync'); } catch { /* preserve the original failure */ }
+    }
+    if (e instanceof SiteError || e instanceof UsageError) console.error(`tokenmaxxing: ${process.argv[2] === 'scheduled-run' ? `[${new Date().toISOString()}] ` : ''}${e.message}`);
     else console.error(e?.stack ?? String(e));
     process.exitCode = 1;
   },

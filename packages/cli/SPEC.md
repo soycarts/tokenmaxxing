@@ -8,7 +8,7 @@ npm package `tokenmaxxing-cli`, bin `tokenmaxxing`. Run as `npx tokenmaxxing-cli
 - **Zero runtime dependencies.** Node ≥ 20. TypeScript source in `src/`, compiled by `tsc` to `dist/` (ESM). Only devDependencies: `typescript`, `@types/node`.
 - **Never reads credentials.** No Keychain, no `~/.claude/.credentials.json`, no `~/.codex/auth.json`, no `state.vscdb`, no JWTs, no provider API calls. A test greps `src/` for `Keychain|credentials|auth.json|state.vscdb|accessToken|api2.cursor|cursor.com` and fails on any hit.
 - **Never edits another tool's config** unless the user runs `tokenmaxxing hook install` explicitly.
-- **No telemetry.** The only network call is `push` (opt-in) and it is printed before it happens.
+- **No telemetry.** Only linked uploads transmit bucket rows. Manual `push` is opt-in; unattended uploads require an explicit `schedule install --push` approval.
 - **Never silently price at $0.** Unknown models are reported as `unpriced` and listed.
 - Every parser is one file under `src/parsers/` with fixture-based tests under `test/`. Fixtures are redacted copies of real logs (see "Fixtures").
 
@@ -17,6 +17,8 @@ npm package `tokenmaxxing-cli`, bin `tokenmaxxing`. Run as `npx tokenmaxxing-cli
 ```
 tokenmaxxing init                # detect tools, write ~/.tokenmaxxing/config.json, run first sync, print report
 tokenmaxxing sync                # incremental parse of all detected sources → buckets
+tokenmaxxing sources list        # inspect configured local log roots without credentials
+tokenmaxxing sources add claude <root> # add a Claude config root with projects/; no sync or upload
 tokenmaxxing report [--since 7d|30d|YYYY-MM-DD] [--json] [--by model|source|day]
 tokenmaxxing plan set <provider> <plan> [xN]    # replace the provider's lines with this one; e.g. plan set claude max-20x x5
 tokenmaxxing plan add <provider> <plan> [xN]    # add a line (or add N to an existing line); plan add openai custom 100 "Codex $100"
@@ -28,7 +30,8 @@ tokenmaxxing link                         # prints URL; user opens it and signs 
 tokenmaxxing push [--all] [--granularity hour|day|week]   # upload bucket rows (opt-in); prints exactly what is sent
 tokenmaxxing granularity set hour|day|week                 # how coarse uploaded rows are (default hour); stored in config
 tokenmaxxing hook install|uninstall|status # OPT-IN Claude Code Stop hook + Codex notify hook that runs `sync`
-tokenmaxxing schedule install|uninstall|status   # launchd (mac) / cron (linux) every 30 min running `sync`
+tokenmaxxing schedule install [--interval 30m|1h|1d|1w] [--push] [--yes]
+tokenmaxxing schedule status|uninstall [--yes]             # local sync by default; --push also uploads
 tokenmaxxing doctor                       # paths found, files scanned, cursor state, pricing snapshot date
 tokenmaxxing --version
 ```
@@ -46,6 +49,20 @@ tokenmaxxing --version
   ```
   `sync` recomputes affected hours and appends a **replacement** row; the reader keeps the last row per key (ts,source,model). Periodically compact (rewrite keeping last per key) when file > 5MB (and it holds superseded rows). A `sync.lock` file (stale after 10 min) keeps concurrent hook/schedule syncs from double-counting.
 - `cursors.json` — per source: per-file `{ size, mtimeMs, offset }` plus dedup sets (bounded, see parsers).
+- `sources add claude <root>` validates an existing `projects/` directory, compares its real path with
+  configured Claude roots, and appends only a distinct root. It preserves existing source settings,
+  plans, site link, device ID and cursor paths. `sources list` prints saved source paths and enabled state.
+  Parsing skips later roots whose `projects/` real path matches an earlier root. Usage is aggregated by
+  source and model; account identities are neither read nor stored. Adding a root increments a source
+  revision, records a pending historical backfill, and clears the upload high-water mark for older
+  installed schedulers. Sync records the revision it parsed only after the cursor and bucket writes
+  complete. While a backfill is pending, sync fails if a configured Claude root or transcript cannot
+  be read, leaving the revision pending. A current CLI push refuses a pending backfill until that
+  revision has synced, then sends
+  all local rows as idempotent upserts (not `replaceDevice`); it clears the pending marker only after
+  every batch is acknowledged without rejection, including valid rejected-row indices. A root added
+  during an older sync or push remains
+  pending for the next run. Existing schedules need reinstalling to use the current backfill guard.
 - `cache/` — nothing in v1 (pricing is bundled).
 
 ## Parsers
@@ -162,6 +179,14 @@ If `ccusage` is on PATH: run `ccusage daily --since YYYYMMDD --json`, then `sync
 - Claude Code: add to `~/.claude/settings.json` → `hooks.Stop` an entry `{ "matcher": "", "hooks":[{ "type":"command", "command":"npx -y tokenmaxxing-cli sync --quiet" }] }` only if not already present; keep a backup `settings.json.tokenmaxxing.bak`. `uninstall` removes exactly that entry.
 - Codex: append `notify = ["npx","-y","tokenmaxxing-cli","sync","--quiet"]` to `~/.codex/config.toml` only if no `notify` key exists; otherwise print instructions instead of editing.
 - Print the exact diff before writing and require `--yes` or an interactive `y` (non-interactive without `--yes` changes nothing and exits 1). The Codex `notify` line is inserted before the first `[table]` so it stays a top-level TOML key; `sync` ignores the JSON argument Codex appends. `schedule install` follows the same confirm rule.
+
+### Automatic upload
+
+`schedule install` defaults to `--interval 30m` for compatibility. Users can choose one of four local calendar cadences: `30m` at minutes 0 and 30; `1h` at minute 0; `1d` at local midnight; `1w` at local Monday midnight. Other values, missing values, and `--interval` on `status` or `uninstall` fail before changing scheduler or approval state. launchd uses `StartCalendarInterval` and cron uses matching calendar expressions. Neither starts merely because it is installed or reloaded. launchd may run once on wake after a missed calendar event; cron skips missed events while the machine is off or asleep. `schedule status` reports the installed cadence, including older 30-minute launchd definitions. The cadence is part of the proposed scheduler diff and can be changed by reinstalling.
+
+`schedule install --push` requires an existing link and stores an explicit approval bound to the HTTPS site origin, a hash of the linked account token, and the configured upload granularity. HTTP is allowed only for loopback development. The scheduled command checks all three before sync and before each upload batch; changing site, account, or granularity pauses unattended uploads until reinstallation. `TOKENMAXXING_SITE` overrides are refused for unattended uploads. Ordinary `schedule install` remains local-only and removes upload approval; `schedule uninstall` revokes it.
+
+The scheduler uses an absolute Node executable and a private snapshot of the current built CLI under `~/.tokenmaxxing/scheduled-cli`, never unattended `npx`. Reinstall refreshes this snapshot. No bearer token is placed in process arguments, scheduler definitions, or logs. `schedule status` reports whether the launchd agent is installed, loaded, and in upload mode, plus last run result and time from private `schedule-status.json`; scheduled command failures exit nonzero and write to `schedule.log`. Config writes use private file mode. Authenticated push requests reject redirects and scheduled uploads require a valid accepted/rejected acknowledgement. Concurrent pushes are locked; a replacement spanning batches remains pending until all batches finish.
 
 ## Fixtures
 

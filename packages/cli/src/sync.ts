@@ -38,7 +38,8 @@ function acquireLock(): boolean {
       writeSync(fd, String(process.pid));
       closeSync(fd);
       return true;
-    } catch {
+    } catch (e: any) {
+      if (e?.code !== 'EEXIST') throw e;
       try {
         if (Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS) {
           rmSync(path, { force: true });
@@ -73,7 +74,10 @@ export async function sync(cfg: Config = loadConfig(), onProgress?: (msg: string
       onProgress?.(`scanning ${name}…`);
       const cur = sourceCursor(cursors, name);
       const dedup = new BoundedSet(DEDUP_LIMIT, cur.dedup);
-      const ctx: ParseContext = { paths: sc.paths, cursor: cur, dedup, acc: new BucketAccumulator(), stats: newStats() };
+      const ctx: ParseContext = {
+        paths: sc.paths, cursor: cur, dedup, acc: new BucketAccumulator(), stats: newStats(),
+        strict: name === 'claude' && !!cfg.site.pendingSourceBackfillRevision,
+      };
       const rows = await PARSERS[name](ctx);
       cur.dedup = dedup.toJSON();
       cur.badLines += ctx.stats.badLines;
@@ -111,6 +115,7 @@ export async function sync(cfg: Config = loadConfig(), onProgress?: (msg: string
         compacted = true;
       }
     }
+    cursors.sourceRevision = cfg.sourceRevision ?? 0;
     saveCursors(cursors);
     return { ms: Date.now() - t0, rowsWritten, perSource, compacted };
   } finally {

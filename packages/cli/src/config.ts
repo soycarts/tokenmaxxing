@@ -20,6 +20,8 @@ export interface SourceConfig {
 export interface Config {
   version: 1;
   deviceId: string;
+  /** Incremented whenever a local source root is added. */
+  sourceRevision?: number;
   sources: Record<SourceName, SourceConfig>;
   /** Per provider a list of plan lines. The legacy `{claude:"max-20x"}` form is normalised on load. */
   plans: Plans;
@@ -32,6 +34,12 @@ export interface Config {
     granularity?: Granularity;
     /** Granularity of the rows currently on the site for this device. */
     lastPushedGranularity?: Granularity;
+    /** Full replacement remains pending until every batch succeeds. */
+    replacePending?: boolean;
+    /** Full upsert stays pending until this source revision is synced and acknowledged. */
+    pendingSourceBackfillRevision?: number;
+    /** Explicit unattended-upload approval, bound to one site and linked account token. */
+    autoPush?: { url: string; tokenHash: string; granularity: Granularity };
   };
 }
 

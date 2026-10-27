@@ -37,6 +37,8 @@ export interface SourceCursor {
 
 export interface Cursors {
   v: 1;
+  /** Source configuration revision included in the last completed sync. */
+  sourceRevision?: number;
   sources: Record<string, SourceCursor>;
 }
 

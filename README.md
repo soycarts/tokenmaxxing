@@ -21,3 +21,7 @@ and its pages answer in markdown to `Accept: text/markdown` or `?format=md`.
 - `apps/web` — tokenmaxxing.fyi (Next.js on Vercel, Supabase).
 
 See `packages/cli/SPEC.md` and `apps/web/SPEC.md`.
+
+## Keeping metrics current
+
+The website displays aggregates uploaded by each linked computer; refreshing a page does not scan your local logs. See [automatic sync setup](docs/AUTOMATIC-SYNC.md) for local-only versus upload schedules, supported release versions, and multiple Claude log folders. Separate accounts are included only when their log folders are configured; totals are grouped by tool and model, not by account.

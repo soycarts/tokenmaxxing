@@ -20,7 +20,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProfileRoute({ params, searchParams }: Props) {
   const handle = decodeURIComponent((await params).handle).toLowerCase();
-  const period = parsePeriod((await searchParams).period, "month");
+  const query = await searchParams;
+  const period = parsePeriod(query.period, "month");
+  const days = query.days === "7" ? 7 : query.days === "30" ? 30 : period === "week" ? 7 : 30;
   if (!HANDLE_RE.test(handle)) notFound();
 
   const supabase = await createClient();
@@ -41,5 +43,5 @@ export default async function ProfileRoute({ params, searchParams }: Props) {
   if (!res.data) notFound();
   const sponsor = res.data.public ? await getSponsor("profile") : null;
   if (sponsor) after(() => recordImpression(sponsor, "profile"));
-  return <ProfileView p={res.data} sponsor={sponsor} />;
+  return <ProfileView p={res.data} days={days} sponsor={sponsor} />;
 }

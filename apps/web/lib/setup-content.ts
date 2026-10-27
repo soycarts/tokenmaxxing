@@ -19,4 +19,8 @@ export const GRANULARITY_TEXT =
 
 export const LINK_COMMAND = "npx tokenmaxxing-cli link";
 export const PUSH_COMMAND = "npx tokenmaxxing-cli push";
+export const AUTO_PUSH_COMMAND = "npx tokenmaxxing-cli schedule install --push";
+export const WEEKLY_PUSH_COMMAND = "npx tokenmaxxing-cli schedule install --push --interval 1w";
+export const SCHEDULE_STATUS_COMMAND = "npx tokenmaxxing-cli schedule status";
+export const SCHEDULE_UNINSTALL_COMMAND = "npx tokenmaxxing-cli schedule uninstall";
 export const PLAN_COMMAND = "npx tokenmaxxing-cli plan set claude max-20x";

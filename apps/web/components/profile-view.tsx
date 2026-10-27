@@ -6,14 +6,17 @@ import { SourceIcons, sourceLabel } from "@/components/source-icons";
 import { Sparkline } from "@/components/sparkline";
 import { SponsorStrip, SponsorThisSpot } from "@/components/sponsor";
 import type { ProfilePage } from "@/lib/data";
-import { formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "@/lib/format";
+import { formatDate, formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "@/lib/format";
 import { PERIOD_LABEL, PERIODS } from "@/lib/periods";
 import { describePlans } from "@/lib/plans";
 import type { Sponsor } from "@/lib/sponsors";
 
-export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: Sponsor | null }) {
+export function ProfileView({ p, days = 30, sponsor = null }: { p: ProfilePage; days?: 7 | 30; sponsor?: Sponsor | null }) {
   const roi = roiOf(p.api_equiv_usd, p.plan_period_usd);
   const unpriced = p.models.filter((m) => !m.priced);
+  const visibleDays = p.daily.slice(-days);
+  const weekly = p.granularity === "week";
+  const lastUpload = p.last_push_at === undefined ? "Upload time unavailable" : p.last_push_at ? formatDate(p.last_push_at) : "No uploads yet";
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 md:pt-14">
@@ -34,6 +37,9 @@ export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: S
         </div>
         <Chips label="Period" items={PERIODS.map((x) => ({ value: x, label: PERIOD_LABEL[x] }))} active={p.period} href={(x) => `/u/${p.handle}?period=${x}`} />
       </header>
+      <p className="mt-4 text-sm text-ink-2">
+        Last device sync: {p.last_push_at ? <time dateTime={p.last_push_at}>{lastUpload}</time> : lastUpload}. Your linked device uploads these totals; reloading this page does not sync it.
+      </p>
 
       <RoiPoster p={p} roi={roi} />
       {p.public && (sponsor ? <SponsorStrip s={sponsor} /> : <SponsorThisSpot label="Sponsor this spot" className="mt-3" />)}
@@ -52,17 +58,53 @@ export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: S
       </dl>
 
       <section aria-labelledby="daily" className="mt-14">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 id="daily" className="display text-3xl sm:text-4xl">Last 30 days</h2>
-          <span className="display text-2xl">{formatUsd(p.daily.reduce((s, d) => s + d.usd, 0))}</span>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="daily" className="display text-3xl sm:text-4xl">{weekly ? "Weekly totals by start date (UTC)" : "Daily totals (UTC)"}</h2>
+            {visibleDays.length > 0 && (
+              <p className="mt-1 text-sm text-ink-2">{visibleDays[0].day} to {visibleDays[visibleDays.length - 1].day} · UTC</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <p className="text-sm text-ink-2">At API rates: <strong className="display text-xl font-normal text-ink">{formatUsd(visibleDays.reduce((sum, d) => sum + d.usd, 0))}</strong></p>
+            <Chips label="Usage dates" items={[{ value: "7", label: "Last 7 calendar dates" }, { value: "30", label: "Last 30 calendar dates" }]} active={days === 7 ? "7" : "30"} href={(x) => `/u/${p.handle}?period=${p.period}&days=${x}#daily`} />
+          </div>
         </div>
         <div className="sticker mt-4 px-4 pb-3 pt-5 sm:px-6">
-          <Sparkline days={p.daily} />
+          <Sparkline days={visibleDays} granularity={p.granularity} />
         </div>
-        {p.granularity === "day" && <p className="mt-3 text-sm text-ink-2">Uploads are daily totals.</p>}
-        {p.granularity === "week" && (
-          <p className="mt-3 text-sm text-ink-2">Uploads are weekly totals, each drawn on the Monday its week starts.</p>
-        )}
+        <p className="mt-3 text-sm text-ink-2">
+          {weekly ? "Weekly upload totals appear on the Monday their week starts. " : ""}
+          Includes today; {p.period === "all" ? "the summary above covers all time" : `the summary above uses a rolling ${p.period === "week" ? 7 : 30}-day window`}. Values use API list rates.
+        </p>
+        <div className="sticker mt-4 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="hidden bg-band text-left text-on-band sm:table-header-group">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-semibold">{weekly ? "Week starts (UTC)" : "Date (UTC)"}</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Tokens</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">At API rates</th>
+              </tr>
+            </thead>
+            <tbody className="num">
+              {[...visibleDays].reverse().map((d) => (
+                <tr key={d.day} className="grid grid-cols-2 gap-x-4 gap-y-1 border-t-2 border-line px-4 py-3 first:border-t-0 sm:table-row sm:p-0">
+                  <th scope="row" className="col-span-2 text-left font-semibold sm:table-cell sm:px-4 sm:py-3">
+                    <time dateTime={d.day}>{new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${d.day}T00:00:00Z`))}</time>
+                  </th>
+                  <td className="flex flex-wrap justify-between gap-x-2 sm:table-cell sm:px-4 sm:py-3 sm:text-right">
+                    <span className="text-ink-2 sm:hidden">Tokens</span>
+                    {new Intl.NumberFormat("en-US").format(d.tokens)}
+                  </td>
+                  <td className="flex flex-wrap justify-between gap-x-2 sm:table-cell sm:px-4 sm:py-3 sm:text-right">
+                    <span className="text-ink-2 sm:hidden">At API rates</span>
+                    {formatUsd(d.usd, { cents: true })}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section aria-labelledby="models" className="mt-14">

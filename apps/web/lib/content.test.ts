@@ -28,7 +28,7 @@ describe("legalDoc", () => {
   it("strips the H1 and reads the effective date from the document", () => {
     const d = legalDoc("PRIVACY.md");
     expect(d.title).toBe("Privacy policy");
-    expect(d.effective).toBe("22 September 2026");
+    expect(d.effective).toBe("28 October 2026");
     expect(d.body).not.toContain("# Privacy policy");
     expect(d.body).toContain("Controller: Bountify, Inc.");
     expect(d.body).not.toContain("Draft for legal review");

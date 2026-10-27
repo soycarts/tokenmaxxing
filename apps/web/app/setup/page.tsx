@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CopyBox } from "@/components/copy-box";
 import { Code, PageShell, Section } from "@/components/prose";
 import { INSTALL_COMMAND, ONBOARDING_PROMPT } from "@/lib/copy";
-import { GRANULARITY_COMMAND, GRANULARITY_TEXT, UPLOADED } from "@/lib/setup-content";
+import { AUTO_PUSH_COMMAND, GRANULARITY_COMMAND, GRANULARITY_TEXT, SCHEDULE_STATUS_COMMAND, SCHEDULE_UNINSTALL_COMMAND, UPLOADED, WEEKLY_PUSH_COMMAND } from "@/lib/setup-content";
 
 export const metadata: Metadata = { title: "Setup" };
 
@@ -11,7 +11,7 @@ export default function SetupPage() {
   return (
     <PageShell
       title="Set up tokenmaxxing"
-      lede="One command reads your local agent logs and prints a report. Nothing leaves your machine unless you link it and push."
+      lede="One command reads your local agent logs and prints a report. Uploads start only when you push or explicitly enable automatic uploads after linking."
     >
       <Section title="The quick way" id="prompt">
         <p>Paste this into your coding agent. It runs the tracker, shows you the report, and asks before publishing anything.</p>
@@ -34,8 +34,8 @@ export default function SetupPage() {
 
       <Section title="What gets uploaded" id="uploaded">
         <p>
-          Only when you run <Code>push</Code>, and only rows like these. Never prompts, responses, file paths, project names, git
-          branches or credentials. The tracker never reads credential files.
+          A manual <Code>push</Code> or an automatic upload you explicitly enable sends only rows like these. Never prompts,
+          responses, file paths, project names, git branches or credentials. The tracker never reads credential files.
         </p>
       </Section>
       <div className="sticker mt-6 max-w-4xl overflow-hidden">
@@ -64,19 +64,29 @@ export default function SetupPage() {
         <CopyBox text={GRANULARITY_COMMAND} label="granularity command" compact />
       </Section>
 
-      <Section title="Hooks are opt-in" id="hooks">
+      <Section title="Keep totals fresh" id="hooks">
         <p>
-          By default the tracker only runs when you run it. If you want totals kept fresh, <Code>tokenmaxxing hook install</Code>{" "}
-          adds a Claude Code Stop hook and a Codex notify hook that run <Code>sync</Code>. It prints the exact change to your
-          config and waits for a yes before writing, and keeps a backup. <Code>tokenmaxxing schedule install</Code> is the
-          alternative: a launchd or cron job every 30 minutes, with no edits to other tools.
+          By default the tracker runs only when you run it. <Code>npx tokenmaxxing-cli hook install</Code> adds a Claude Code
+          Stop hook and a Codex notify hook that run local <Code>sync</Code>. It shows the changes before writing and keeps a
+          backup. <Code>npx tokenmaxxing-cli schedule install</Code> runs local <Code>sync</Code> through launchd or cron.
+          It defaults to every 30 minutes; add <Code>--interval 1h</Code>, <Code>1d</Code> or <Code>1w</Code> to run less often.
+          Neither option uploads usage.
+        </p>
+        <p>
+          To update your linked account automatically, first run <Code>npx tokenmaxxing-cli link</Code>, then explicitly opt in
+          with <Code>{AUTO_PUSH_COMMAND}</Code>. It syncs and uploads every 30 minutes by default. For a weekly job, use{" "}
+          <Code>{WEEKLY_PUSH_COMMAND}</Code>; it runs Monday at midnight in your local time. The interval controls when the
+          job runs. Your separate granularity choice above controls whether each upload contains hourly, daily or weekly
+          totals. Check the installed cadence and mode with <Code>{SCHEDULE_STATUS_COMMAND}</Code>; stop it with{" "}
+          <Code>{SCHEDULE_UNINSTALL_COMMAND}</Code>. You can also revoke the device on your{" "}
+          <Link href="/me" className="font-semibold text-ink underline">account page</Link> to reject future uploads.
         </p>
       </Section>
 
       <Section title="Uninstall" id="uninstall">
         <ol className="list-decimal space-y-2 pl-5 marker:font-bold marker:text-ink">
           <li>
-            <Code>npx tokenmaxxing-cli hook uninstall</Code> and <Code>npx tokenmaxxing-cli schedule uninstall</Code>, if you
+            <Code>npx tokenmaxxing-cli hook uninstall</Code> and <Code>{SCHEDULE_UNINSTALL_COMMAND}</Code>, if you
             installed either.
           </li>
           <li>

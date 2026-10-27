@@ -52,8 +52,11 @@ Everything runs locally through `npx tokenmaxxing-cli`. Node 20 or newer is requ
 
    ```bash
    npx tokenmaxxing-cli hook install --yes      # Claude Code Stop hook + Codex notify hook that run `sync`
-   npx tokenmaxxing-cli schedule install --yes  # launchd / cron every 30 minutes
+   npx tokenmaxxing-cli schedule install --yes                    # local sync every 30 minutes
+   npx tokenmaxxing-cli schedule install --push --interval 1w --yes # sync and upload weekly (requires link)
    ```
+
+   The available intervals are `30m` (default), `1h`, `1d`, and `1w` (Monday 00:00 local time). Reinstall with `--interval` to change cadence. Installation does not trigger a run. Automatic upload uses a local snapshot of the installed CLI, with approval bound to the linked site, account and granularity. If any of those change, uploads pause until `schedule install --push` is run again. Use `schedule status` to check cadence, installation and launchd load state, and `schedule uninstall --yes` to stop it. Never install unattended upload without the user's explicit request.
 
 ## Rules
 

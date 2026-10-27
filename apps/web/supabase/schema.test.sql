@@ -16,6 +16,7 @@ create temp table t_ids as select
   '00000000-0000-4000-8000-0000000000da'::uuid as dev_a,
   '00000000-0000-4000-8000-0000000000db'::uuid as dev_b,
   '00000000-0000-4000-8000-0000000000dc'::uuid as dev_c,
+  '00000000-0000-4000-8000-0000000000dd'::uuid as dev_d,
   to_timestamp(floor(extract(epoch from now()) / 3600) * 3600) - interval '1 hour' as h;
 grant select on t_ids to anon, authenticated;
 
@@ -29,7 +30,12 @@ union all select carol, 'tm-test-carol', false, '{"claude":[{"plan":"pro","qty":
 insert into public.devices (id, user_id, name)
 select dev_a, alice, 'a' from t_ids
 union all select dev_b, bob, 'b' from t_ids
-union all select dev_c, carol, 'c' from t_ids;
+union all select dev_c, carol, 'c' from t_ids
+union all select dev_d, alice, 'a2' from t_ids;
+
+-- The profile's freshness time is the latest recorded push across its devices.
+update public.devices set last_push_at = (select h from t_ids) where id = (select dev_a from t_ids);
+update public.devices set last_push_at = (select h + interval '1 hour' from t_ids) where id = (select dev_d from t_ids);
 
 -- Prices used below, pinned here so the test does not depend on the seed being applied.
 insert into public.model_prices values
@@ -165,6 +171,12 @@ begin
   end if;
   if jsonb_array_length(public.profile_page('tm-test-bob', 'week') -> 'daily') <> 30 then
     raise exception 'profile daily series should have 30 days';
+  end if;
+  if (public.profile_page('tm-test-alice', 'week') ->> 'last_push_at')::timestamptz is distinct from (select h + interval '1 hour' from t_ids) then
+    raise exception 'profile last_push_at should be latest recorded device upload';
+  end if;
+  if public.profile_page('tm-test-bob', 'week') ->> 'last_push_at' is not null then
+    raise exception 'profile without a recorded upload should have null last_push_at';
   end if;
 
   -- badges

@@ -1,8 +1,8 @@
 /**
- * 30-day spend sparkline as inline SVG. Bars, because days with zero usage should read as gaps.
+ * Usage sparkline as inline SVG. Bars, because dates with zero usage should read as gaps.
  * The latest day is the gold one.
  */
-export function Sparkline({ days }: { days: { day: string; usd: number }[] }) {
+export function Sparkline({ days, granularity }: { days: { day: string; usd: number }[]; granularity?: "hour" | "day" | "week" }) {
   const w = 300;
   const h = 72;
   const n = Math.max(days.length, 1);
@@ -10,7 +10,7 @@ export function Sparkline({ days }: { days: { day: string; usd: number }[] }) {
   const gap = 2.5;
   const bw = (w - gap * (n - 1)) / n;
   const total = days.reduce((s, d) => s + d.usd, 0);
-  const label = `API-equivalent spend per day over the last ${days.length} days, $${total.toFixed(2)} in total`;
+  const label = `API-equivalent value over the last ${days.length} UTC dates${granularity === "week" ? ", with weekly totals on their Monday start" : ""}, $${total.toFixed(2)} in total`;
 
   return (
     <svg viewBox={`0 0 ${w} ${h + 2}`} className="h-20 w-full" preserveAspectRatio="none" role="img" aria-label={label}>

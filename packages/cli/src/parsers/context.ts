@@ -16,6 +16,8 @@ export interface ParseStats {
 export interface ParseContext {
   /** Source roots from config (e.g. ~/.claude, ~/.codex, ~/.gemini). */
   paths: string[];
+  /** Fail closed on missing/unreadable Claude roots while a historical backfill is pending. */
+  strict?: boolean;
   /** Mutable per-source cursor state (per-file offsets etc). Persisted by sync. */
   cursor: SourceCursor;
   /** Mutable bounded dedup set for this source. Persisted by sync. */

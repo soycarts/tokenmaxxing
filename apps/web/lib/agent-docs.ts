@@ -7,7 +7,7 @@ import { INSTALL_COMMAND, ONBOARDING_PROMPT, PRIVACY_LINE } from "./copy";
 import type { LeaderboardRow, ProfilePage } from "./data";
 import { formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "./format";
 import { PERIOD_LABEL, type Metric, type Period } from "./periods";
-import { GRANULARITY_COMMAND, GRANULARITY_TEXT, LINK_COMMAND, PLAN_COMMAND, PUSH_COMMAND, UPLOADED } from "./setup-content";
+import { AUTO_PUSH_COMMAND, GRANULARITY_COMMAND, GRANULARITY_TEXT, LINK_COMMAND, PLAN_COMMAND, PUSH_COMMAND, SCHEDULE_STATUS_COMMAND, SCHEDULE_UNINSTALL_COMMAND, UPLOADED, WEEKLY_PUSH_COMMAND } from "./setup-content";
 import type { Sponsor } from "./sponsors";
 
 export const MARKDOWN_TYPE = "text/markdown; charset=utf-8";
@@ -32,7 +32,7 @@ export function llmsTxt(base: string): string {
 
 > ${SITE_DESCRIPTION}
 
-Everything runs locally through \`npx tokenmaxxing-cli\` (Node 20+, zero dependencies). It reads only the log files the user's agents already write, never reads credentials, uploads nothing until the user runs \`link\` and \`push\`, and never edits tool configuration unless the user asks for hooks.
+Everything runs locally through \`npx tokenmaxxing-cli\` (Node 20+, zero dependencies). It reads only the log files the user's agents already write, never reads credentials, and uploads only after a manual \`push\` or an explicitly enabled push schedule on a linked device. It never edits tool configuration unless the user asks for hooks.
 
 ## Set up a user (paste-ready prompt)
 
@@ -98,7 +98,7 @@ ${PRIVACY_LINE}
 export function setupMarkdown(base: string): string {
   return `# Set up tokenmaxxing
 
-One command reads your local agent logs and prints a report. Nothing leaves your machine unless you link it and push.
+One command reads your local agent logs and prints a report. Uploads start only when you push or explicitly enable automatic uploads after linking.
 
 ## The quick way
 
@@ -120,7 +120,7 @@ To publish, run \`${LINK_COMMAND}\`, open the URL it prints, sign in with GitHub
 
 ## What gets uploaded
 
-Only when you run \`push\`, and only rows like these. Never prompts, responses, file paths, project names, git branches or credentials. The tracker never reads credential files.
+A manual \`push\` or an automatic upload you explicitly enable sends only rows like these. Never prompts, responses, file paths, project names, git branches or credentials. The tracker never reads credential files.
 
 ${table(["Field", "Example", "What it is"], UPLOADED.map(([f, e, w]) => [`\`${f}\``, `\`${e}\``, w]))}
 
@@ -130,13 +130,15 @@ ${GRANULARITY_TEXT}
 
 ${fence(GRANULARITY_COMMAND, "bash")}
 
-## Hooks are opt-in
+## Keep totals fresh
 
-By default the tracker only runs when you run it. \`npx tokenmaxxing-cli hook install\` adds a Claude Code Stop hook and a Codex notify hook that run \`sync\`; it prints the exact change to your config, waits for a yes, and keeps a backup. \`npx tokenmaxxing-cli schedule install\` is the alternative: a launchd or cron job every 30 minutes, with no edits to other tools.
+By default the tracker runs only when you run it. \`npx tokenmaxxing-cli hook install\` adds a Claude Code Stop hook and a Codex notify hook that run local \`sync\`; it shows the changes before writing and keeps a backup. \`npx tokenmaxxing-cli schedule install\` runs local \`sync\` through launchd or cron. It defaults to every 30 minutes; add \`--interval 1h\`, \`1d\` or \`1w\` to run less often. Neither option uploads usage.
+
+To update your linked account automatically, first run \`${LINK_COMMAND}\`, then explicitly opt in with \`${AUTO_PUSH_COMMAND}\`. It syncs and uploads every 30 minutes by default. For a weekly job, use \`${WEEKLY_PUSH_COMMAND}\`; it runs Monday at midnight in your local time. The interval controls when the job runs. The separate granularity setting controls whether each upload contains hourly, daily or weekly totals. Check the installed cadence and mode with \`${SCHEDULE_STATUS_COMMAND}\`; stop it with \`${SCHEDULE_UNINSTALL_COMMAND}\`. You can also revoke the device on your account page (${base}/me) to reject future uploads.
 
 ## Uninstall
 
-1. \`npx tokenmaxxing-cli hook uninstall\` and \`npx tokenmaxxing-cli schedule uninstall\`, if you installed either.
+1. \`npx tokenmaxxing-cli hook uninstall\` and \`${SCHEDULE_UNINSTALL_COMMAND}\`, if you installed either.
 2. Delete the local data: \`rm -rf ~/.tokenmaxxing\`.
 3. If you linked a device, revoke it on your account page (${base}/me) and make your profile private.
 `;
@@ -184,6 +186,7 @@ export function apiMarkdown(base: string): string {
     unpriced_tokens: 0,
     sources: ["claude", "codex"],
     granularity: "hour",
+    last_push_at: "2026-09-22T18:30:00Z",
     models: [{ source: "claude", model: "claude-opus-5-5", input: 2900000, cache_read: 310000000, cache_write: 12000000, output: 3400000, tokens: 328300000, usd: 3902.1, priced: true }],
     daily: [{ day: "2026-09-22", usd: 131.04, tokens: 11200000 }],
   };
@@ -233,6 +236,8 @@ Aggregates for one public profile. \`period\` defaults to \`month\`. 404 \`{ "er
 ${j(profile)}
 
 \`plans\` lists, per provider, lines of \`{ plan, qty }\` (plan ids as in \`npx tokenmaxxing-cli plan list\`) or custom lines \`{ plan: "custom", label, monthly, qty }\`. \`plans_monthly_usd\` is Σ price × qty (\`plan_monthly_usd\` is the older name for it); \`plan_period_usd\` prorates it to the period. \`daily\` always covers the last 30 days (UTC). \`granularity\` is how coarse the owner's latest upload was (\`hour\`, \`day\` or \`week\`); coarse rows are drawn on the day their period starts.
+
+\`last_push_at\` is the latest accepted device upload timestamp (UTC), or null before any upload. It is not the time this page was loaded and does not guarantee every device is current. Older servers may omit the field.
 
 ## GET /api/v1/orgs/{slug}
 
@@ -331,6 +336,9 @@ export function profileMarkdown(p: ProfilePage, base: string): string {
   const lines = [
     `# @${p.handle} on tokenmaxxing`,
     "",
+    `Last data upload: ${p.last_push_at ?? (p.last_push_at === null ? "No uploads yet" : "Upload time unavailable")}.`,
+    "Usage updates when a linked device syncs and uploads its local logs. Reloading this page does not collect new usage.",
+    "",
     roi === null
       ? `**${formatUsd(p.api_equiv_usd)}** of API-equivalent usage, ${when}. No plan set, so no multiple.`
       : `**${formatRoi(roi)}** the plan price, ${when}: ${formatUsd(p.api_equiv_usd)} of API-equivalent usage against ${formatUsd(p.plan_period_usd, { cents: true })} of plan cost.`,
@@ -348,7 +356,7 @@ export function profileMarkdown(p: ProfilePage, base: string): string {
     "",
     "## Last 30 days",
     "",
-    table(["Day", "At API rates"], p.daily.map((d) => [d.day, formatUsd(d.usd, { cents: true })])),
+    table(["Day (UTC)", "Tokens", "At API rates"], p.daily.map((d) => [d.day, new Intl.NumberFormat("en-US").format(d.tokens), formatUsd(d.usd, { cents: true })])),
     "",
   ];
   if (p.granularity === "day" || p.granularity === "week") {

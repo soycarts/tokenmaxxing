@@ -12,9 +12,9 @@ export function readJson<T>(path: string, fallback: T): T {
 
 /** Write atomically (tmp file + rename). */
 export function writeFileAtomic(path: string, data: string): void {
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, data);
+  writeFileSync(tmp, data, { mode: 0o600 });
   renameSync(tmp, path);
 }
 
@@ -41,7 +41,7 @@ export function isFile(p: string): boolean {
 export { existsSync };
 
 /** Recursively list files under `dir` whose basename passes `match`. Missing dirs yield []. Symlinked dirs are not followed. */
-export async function walkFiles(dir: string, match: (name: string, fullPath: string) => boolean): Promise<string[]> {
+export async function walkFiles(dir: string, match: (name: string, fullPath: string) => boolean, strict = false): Promise<string[]> {
   const out: string[] = [];
   const stack = [dir];
   while (stack.length) {
@@ -49,7 +49,8 @@ export async function walkFiles(dir: string, match: (name: string, fullPath: str
     let entries;
     try {
       entries = await readdir(d, { withFileTypes: true });
-    } catch {
+    } catch (e) {
+      if (strict) throw e;
       continue;
     }
     for (const e of entries) {
