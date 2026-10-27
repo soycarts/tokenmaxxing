@@ -1,22 +1,24 @@
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
-import { Chips } from "@/components/chips";
 import { EmbedPanel } from "@/components/embed-panel";
+import { ProfilePeriodNav } from "@/components/profile-period-nav";
 import { SourceIcons, sourceLabel } from "@/components/source-icons";
 import { Sparkline } from "@/components/sparkline";
 import { SponsorStrip, SponsorThisSpot } from "@/components/sponsor";
 import type { ProfilePage } from "@/lib/data";
 import { formatDate, formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "@/lib/format";
-import { PERIOD_LABEL, PERIODS } from "@/lib/periods";
+import { PERIOD_LABEL } from "@/lib/periods";
 import { describePlans } from "@/lib/plans";
 import type { Sponsor } from "@/lib/sponsors";
 
-export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?: 7 | 30 | 90; sponsor?: Sponsor | null }) {
+export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: Sponsor | null }) {
   const roi = roiOf(p.api_equiv_usd, p.plan_period_usd);
   const unpriced = p.models.filter((m) => !m.priced);
-  const selectedDays = days ?? (p.period === "week" ? 7 : p.period === "quarter" ? 90 : 30);
-  const activeDays = selectedDays === 7 ? "7" : selectedDays === 30 ? "30" : "90";
-  const visibleDays = p.daily.slice(-selectedDays);
+  const ledgerDays = p.period === "week" ? 7 : p.period === "quarter" ? 90 : 30;
+  const visibleDays = p.daily.slice(-ledgerDays);
+  const asOfDate = p.daily.at(-1)?.day;
+  const summaryRange = p.period === "all" ? "All recorded usage" : `Rolling last ${ledgerDays} days`;
+  const ledgerRange = p.period === "all" ? "Recent 30 UTC calendar dates" : `Last ${ledgerDays} UTC calendar dates`;
   const weekly = p.granularity === "week";
   const lastUpload = p.last_push_at === undefined ? "Upload time unavailable" : p.last_push_at ? formatDate(p.last_push_at) : "No uploads yet";
 
@@ -37,7 +39,7 @@ export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?
             {p.display_name && <p className="mt-1 text-ink-2">{p.display_name}</p>}
           </div>
         </div>
-        <Chips label="Period" items={PERIODS.map((x) => ({ value: x, label: PERIOD_LABEL[x] }))} active={p.period} href={(x) => `/u/${p.handle}?period=${x}`} />
+        <ProfilePeriodNav handle={p.handle} active={p.period} />
       </header>
       <p className="mt-4 text-sm text-ink-2">
         Last device sync: {p.last_push_at ? <time dateTime={p.last_push_at}>{lastUpload}</time> : lastUpload}. Your linked device uploads these totals; reloading this page does not sync it.
@@ -47,8 +49,8 @@ export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?
       {p.public && (sponsor ? <SponsorStrip s={sponsor} /> : <SponsorThisSpot label="Sponsor this spot" className="mt-3" />)}
 
       <dl className="sticker mt-8 grid grid-cols-2 overflow-hidden sm:grid-cols-4">
-        <Stat label="Tokens" value={formatTokens(p.tokens_total)} />
-        <Stat label="Output tokens" value={formatTokens(p.output_tokens)} />
+        <Stat label="Tokens" value={formatTokens(p.tokens_total)} detail={`${summaryRange}${asOfDate ? ` · as of ${asOfDate} UTC` : ""}`} />
+        <Stat label="Output tokens" value={formatTokens(p.output_tokens)} detail={summaryRange} />
         <Stat label="Cache hit" value={formatPct(p.cache_read_ratio)} />
         <div className="border-l-2 border-line px-5 py-4 max-sm:border-t-2">
           <dt className="text-sm text-ink-2">Tools</dt>
@@ -64,12 +66,11 @@ export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?
           <div>
             <h2 id="daily" className="display text-3xl sm:text-4xl">{weekly ? "Weekly totals by start date (UTC)" : "Daily totals (UTC)"}</h2>
             {visibleDays.length > 0 && (
-              <p className="mt-1 text-sm text-ink-2">{visibleDays[0].day} to {visibleDays[visibleDays.length - 1].day} · UTC</p>
+              <p className="mt-1 text-sm text-ink-2">{ledgerRange} · {visibleDays[0].day} to {visibleDays[visibleDays.length - 1].day}</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <p className="text-sm text-ink-2">At API rates: <strong className="display text-xl font-normal text-ink">{formatUsd(visibleDays.reduce((sum, d) => sum + d.usd, 0))}</strong></p>
-            <Chips label="Usage dates" items={[{ value: "7", label: "Last 7 calendar dates" }, { value: "30", label: "Last 30 calendar dates" }, { value: "90", label: "Last 90 calendar dates" }]} active={activeDays} href={(x) => `/u/${p.handle}?period=${x === "90" ? "quarter" : p.period}&days=${x}#daily`} />
           </div>
         </div>
         <div className="sticker mt-4 px-4 pb-3 pt-5 sm:px-6">
@@ -77,7 +78,7 @@ export function ProfileView({ p, days, sponsor = null }: { p: ProfilePage; days?
         </div>
         <p className="mt-3 text-sm text-ink-2">
           {weekly ? "Weekly upload totals appear on the Monday their week starts. " : ""}
-          Includes today; {p.period === "all" ? "the summary above covers all time" : `the summary above uses a rolling ${p.period === "week" ? 7 : p.period === "quarter" ? 90 : 30}-day window`}. Values use API list rates.
+          Includes today; {p.period === "all" ? "the summary above covers all recorded usage" : `the summary above uses a rolling ${ledgerDays}-day window`}. Values use API list rates.
         </p>
         <div className="sticker mt-4 overflow-hidden">
           <table className="w-full text-sm">
@@ -210,11 +211,12 @@ function RoiPoster({ p, roi }: { p: ProfilePage; roi: number | null }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="border-line px-5 py-4 max-sm:[&:nth-child(n+3)]:border-t-2 max-sm:[&:nth-child(even)]:border-l-2 sm:[&:not(:first-child)]:border-l-2">
       <dt className="text-sm text-ink-2">{label}</dt>
       <dd className="display mt-1.5 text-4xl leading-none">{value}</dd>
+      {detail && <dd className="mt-2 text-xs leading-snug text-ink-2">{detail}</dd>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { NotConfigured } from "@/components/not-configured";
 import { ProfileView } from "@/components/profile-view";
@@ -21,9 +21,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProfileRoute({ params, searchParams }: Props) {
   const handle = decodeURIComponent((await params).handle).toLowerCase();
   const query = await searchParams;
-  const period = query.days === "90" ? "quarter" : parsePeriod(query.period, "month");
-  const days = query.days === "7" ? 7 : query.days === "30" ? 30 : period === "week" ? 7 : period === "quarter" ? 90 : 30;
   if (!HANDLE_RE.test(handle)) notFound();
+  // Old links carried an independent ledger length. Canonicalize them so one period owns all totals.
+  if (query.days === "7" || query.days === "30" || query.days === "90") {
+    const legacyPeriod = query.days === "7" ? "week" : query.days === "30" ? "month" : "quarter";
+    redirect(`/u/${handle}?period=${legacyPeriod}`);
+  }
+  const period = parsePeriod(query.period, "month");
 
   const supabase = await createClient();
   if (!supabase) {
@@ -43,5 +47,5 @@ export default async function ProfileRoute({ params, searchParams }: Props) {
   if (!res.data) notFound();
   const sponsor = res.data.public ? await getSponsor("profile") : null;
   if (sponsor) after(() => recordImpression(sponsor, "profile"));
-  return <ProfileView p={res.data} days={days} sponsor={sponsor} />;
+  return <ProfileView p={res.data} sponsor={sponsor} />;
 }
