@@ -11,6 +11,8 @@ describe("wantsMarkdown", () => {
 
   it("serves markdown when asked for it first, HTML to browsers", () => {
     expect(wantsMarkdown("text/markdown", q())).toBe(true);
+    expect(wantsMarkdown("text/markdown ; q=0.9, text/html;q=0.8", q())).toBe(true);
+    expect(wantsMarkdown("text/x-markdown", q())).toBe(true);
     expect(wantsMarkdown("text/markdown, text/html;q=0.9, */*;q=0.1", q())).toBe(true);
     expect(wantsMarkdown("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", q())).toBe(false);
     expect(wantsMarkdown("text/html, text/markdown;q=0.5", q())).toBe(false);

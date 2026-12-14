@@ -7,6 +7,7 @@
  */
 
 import { COIN_INK, coinSvg } from "./coin";
+import { formatRoi } from "./format";
 
 const NARROW = new Set("ijl.,:;|!'`() Iit[]f".split(""));
 const WIDE = new Set("mwMW@%".split(""));
@@ -79,9 +80,9 @@ export function profileBadge(stats: BadgeStats | null, metric: BadgeMetric, peri
   if (!stats || !stats.public) return renderBadge("tokenmaxxing", "private", BADGE_GREY);
   if (metric === "roi") {
     const roi = stats.roi;
-    return roi === null || roi === undefined
+    return roi === null || roi === undefined || !Number.isFinite(roi)
       ? renderBadge(`ROI ${when}`, "no plan set", BADGE_GREY)
-      : renderBadge(`ROI ${when}`, `${roi >= 100 ? roi.toFixed(0) : roi.toFixed(1)}×`);
+      : renderBadge(`ROI ${when}`, formatRoi(roi));
   }
   if (metric === "rank") {
     const rank = stats.rank;

@@ -37,6 +37,12 @@ describe("parseMarkdown", () => {
     expect(safeHref("http://x.test")).toBeNull();
   });
 
+  it("preserves trailing # in headings like C# and ends lists before adjacent blocks", () => {
+    const blocks = parseMarkdown("## C#\n\n- item 1\n## Next\n- a\n1. ordered\n");
+    expect(blocks.map((b) => b.t)).toEqual(["h", "ul", "h", "ul", "ol"]);
+    expect(blocks[0]).toMatchObject({ t: "h", text: "C#" });
+  });
+
   it("slugifies like the privacy page's anchors expect", () => {
     expect(slugify("Retention and deletion")).toBe("retention-and-deletion");
     expect(slugify("1. What this covers")).toBe("1-what-this-covers");

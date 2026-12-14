@@ -149,7 +149,7 @@ export function rowsFromPlans(plans: Plans): FormRows {
   return out;
 }
 
-const num = (s: string) => (/^\s*\d+(\.\d+)?\s*$/.test(s) ? Number(s) : NaN);
+const num = (s: string) => (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s.trim()) ? Number(s.trim()) : NaN);
 
 /** Form rows as plan-line objects: blank rows (plan "") are skipped, a blank qty means 1. */
 function linesFromRows(rows: FormRows): Record<Provider, unknown[]> {
@@ -160,7 +160,7 @@ function linesFromRows(rows: FormRows): Record<Provider, unknown[]> {
       .map((r) => ({
         plan: r.plan,
         qty: r.qty.trim() === "" ? 1 : num(r.qty),
-        ...(r.plan === CUSTOM ? { label: r.label, monthly: num(r.monthly.replace("$", "")) } : {}),
+        ...(r.plan === CUSTOM ? { label: r.label, monthly: num(r.monthly.replace(/[$,\s]/g, "")) } : {}),
       }));
   }
   return out;

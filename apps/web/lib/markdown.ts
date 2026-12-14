@@ -85,7 +85,7 @@ export function parseMarkdown(src: string): Block[] {
       continue;
     }
     let m: RegExpExecArray | null;
-    if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+    if ((m = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line))) {
       const text = m[2];
       let id = slugify(text) || "section";
       const n = ids.get(id) ?? 0;
@@ -104,10 +104,12 @@ export function parseMarkdown(src: string): Block[] {
       i++;
     } else if (isList(line)) {
       const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const itemRe = ordered ? /^\s*\d+[.)]\s+(.*)$/ : /^\s*[-*+]\s+(.*)$/;
       const items: string[] = [];
       while (i < lines.length && lines[i].trim()) {
-        const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        const item = itemRe.exec(lines[i]);
         if (item) items.push(item[1]);
+        else if (isBlockStart(lines[i])) break;
         else if (items.length) items[items.length - 1] += ` ${lines[i].trim()}`;
         i++;
       }

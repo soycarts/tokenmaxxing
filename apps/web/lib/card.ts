@@ -151,7 +151,7 @@ function times(theme: CardTheme, x: number, baseline: number, size: number): { s
 
 /** The big figure: the multiple (digits plus a drawn ×) or, without a plan, the dollars. */
 function bigFigure(theme: CardTheme, d: CardData, x: number, baseline: number, maxW: number, maxSize: number): string {
-  if (d.roi === null) {
+  if (d.roi === null || !Number.isFinite(d.roi)) {
     const text = formatUsd(d.api_equiv_usd);
     const f = fit(text, maxW, maxSize, 18);
     return anton(theme, text, { x, y: baseline, size: f.size, width: f.width, fillRole: "ink" });
@@ -159,7 +159,7 @@ function bigFigure(theme: CardTheme, d: CardData, x: number, baseline: number, m
   const digits = formatRoi(d.roi).replace("×", "");
   const em = antonEm(digits) + 0.04 + 0.46;
   const size = round(Math.max(18, Math.min(maxSize, maxW / em)));
-  const width = round(antonEm(digits) * size);
+  const width = Math.min(round(antonEm(digits) * size), Math.max(10, round(maxW - size * 0.5)));
   const sign = times(theme, x + width + size * 0.04, baseline, size);
   return anton(theme, digits, { x, y: baseline, size, width, fillRole: "ink" }) + sign.svg;
 }
@@ -175,10 +175,11 @@ function chip(theme: CardTheme, label: string, right: number, top: number, h: nu
   return { svg, width: w };
 }
 
-function bars(theme: CardTheme, days: CardData["daily"], x: number, y: number, w: number, h: number): string {
+function bars(theme: CardTheme, rawDays: CardData["daily"], x: number, y: number, w: number, h: number): string {
+  const days = rawDays.slice(-30);
   const n = Math.max(days.length, 1);
   const gap = 1.5;
-  const bw = (w - gap * (n - 1)) / n;
+  const bw = Math.max(0.5, (w - gap * (n - 1)) / n);
   const max = Math.max(0, ...days.map((d) => d.usd));
   let out = "";
   days.forEach((d, i) => {
