@@ -45,6 +45,9 @@ describe("seed-prices", () => {
   const KEY_CASES: [string, string][] = [
     ["anthropic/Claude-Fable-5.1-20260101", "claude-fable-5-1"],
     ["us.anthropic.claude-opus-5-5-v1:0", "claude-opus-5-5"],
+    ["global.anthropic.claude-opus-4-7-v1:0", "claude-opus-4-7"],
+    ["global.openai.gpt-daybreak-blue-6-sol", "gpt-daybreak-blue-6-sol"],
+    ["us-gov.anthropic.claude-3-5-sonnet-20240620-v1:0", "claude-3-5-sonnet"],
     ["gpt-5.1-codex-max", "gpt-5-1-codex-max"],
     ["claude-opus-5-5", "claude-opus-5-5"],
     ["gemini-3.1-pro@20260301", "gemini-3-1-pro"],
@@ -125,6 +128,42 @@ describe("seed-prices", () => {
   it("never emits a priced row with a zero input and output rate from missing data", () => {
     const t = buildPriceTable({ litellm: { "no-costs": { mode: "image_generation" } } });
     expect(t.has("no-costs")).toBe(false);
+  });
+
+  it("prefers global over regional Bedrock variants and preserves overrides > LiteLLM > models.dev on aliases", () => {
+    const t = buildPriceTable({
+      overrides: {
+        "bedrock/custom-ov-20260101": { input: 9, output: 18 },
+      },
+      litellm: {
+        "custom-ov": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+        "us.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+        "in.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+        "global.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5 },
+        "bedrock/us.anthropic.claude-reg-test": { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+        "bedrock/mantle/anthropic.claude-reg-test": { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+        "global.anthropic.claude-reg-test-20260101-v1:0": { input_cost_per_token: 5e-6, output_cost_per_token: 2.5e-5 },
+        "gemini/gemini-tier-test": { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
+      },
+      modelsdev: {
+        google: { models: { "gemini-tier-test-20260101": { cost: { input: 99, output: 99 } } } },
+      },
+    });
+    expect(t.get("gpt-daybreak-blue-6-sol")).toMatchObject({ input: 2e-6, output: 1e-5 });
+    expect(t.get("claude-reg-test")).toMatchObject({ input: 5e-6, output: 2.5e-5 });
+    expect(t.get("gemini-tier-test")).toMatchObject({ input: 3e-6, output: 6e-6 });
+    expect(t.get("custom-ov")).toMatchObject({ input: 1e-6, output: 2e-6 }); // exact key wins over alias
+    const t2 = buildPriceTable({
+      overrides: { "bedrock/custom-ov-20260101": { input: 9, output: 18 } },
+      litellm: { "openai/custom-ov": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 } },
+    });
+    expect(t2.get("custom-ov")).toMatchObject({ input: 9e-6, output: 1.8e-5 }); // override alias beats LiteLLM alias
+  });
+
+  it("emits valid SQL even when the table is empty", () => {
+    const sql = toSql(new Map(), "2026-09-22", new Set(["gpt-reserve"]));
+    expect(sql).not.toContain("insert into public.model_prices");
+    expect(sql).toContain("delete from public.model_prices where model in ('gpt-reserve');");
   });
 
   it("emits valid upsert SQL and the committed seed_prices.sql is current", () => {
