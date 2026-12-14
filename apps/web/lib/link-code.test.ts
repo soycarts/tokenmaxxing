@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINK_CODE_ALPHABET, LINK_CODE_LENGTH, generateLinkCode, isValidLinkCode, normalizeLinkCode } from "./link-code";
+import { LINK_CODE_ALPHABET, LINK_CODE_LENGTH, generateLinkCode, isValidLinkCode, linkCodeExpired, normalizeLinkCode } from "./link-code";
 
 describe("link-code alphabet", () => {
   it("is 32 uppercase symbols with no lookalikes", () => {
@@ -43,5 +43,14 @@ describe("link-code alphabet", () => {
     expect(normalizeLinkCode("abcd efgh")).toBe("ABCDEFGH");
     expect(normalizeLinkCode("ABCD0FGH")).toBeNull();
     expect(normalizeLinkCode(undefined)).toBeNull();
+  });
+
+  it("treats only unconsumed, past-expiry rows as expired", () => {
+    const now = Date.parse("2026-01-02T00:00:00Z");
+    expect(linkCodeExpired({ consumed_at: null, expires_at: "2026-01-01T00:00:00Z" }, now)).toBe(true);
+    expect(linkCodeExpired({ consumed_at: null, expires_at: "2026-01-03T00:00:00Z" }, now)).toBe(false);
+    expect(linkCodeExpired({ consumed_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T00:00:00Z" }, now)).toBe(false);
+    expect(linkCodeExpired({ consumed_at: null, expires_at: null }, now)).toBe(false);
+    expect(linkCodeExpired(null, now)).toBe(false);
   });
 });

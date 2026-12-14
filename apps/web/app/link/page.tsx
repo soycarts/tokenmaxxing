@@ -6,7 +6,7 @@ import { NotConfigured } from "@/components/not-configured";
 import { SignInButton } from "@/components/sign-in";
 import { SubmitButton } from "@/components/submit-button";
 import { suggestHandle } from "@/lib/handles";
-import { normalizeLinkCode } from "@/lib/link-code";
+import { linkCodeExpired, normalizeLinkCode } from "@/lib/link-code";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { confirmLink } from "./actions";
@@ -100,7 +100,7 @@ export default async function LinkPage({ searchParams }: { searchParams: Promise
   }
 
   const { data: used } = await admin.from("link_codes").select("user_id, consumed_at, expires_at").eq("code", code).maybeSingle();
-  const expired = Boolean(used && !used.consumed_at && used.expires_at && new Date(used.expires_at).getTime() <= Date.now());
+  const expired = linkCodeExpired(used);
 
   return (
     <Shell>
