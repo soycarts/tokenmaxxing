@@ -15,17 +15,8 @@ import { createClient, getSessionUser } from "@/lib/supabase/server";
  */
 
 function back(to: string, key: "ok" | "error", message: string): never {
-  let u: URL;
-  try {
-    u = new URL(to, "https://x.invalid");
-  } catch {
-    u = new URL("/me", "https://x.invalid");
-  }
-  if (u.origin !== "https://x.invalid" || u.pathname.startsWith("//")) {
-    u = new URL("/me", "https://x.invalid");
-  }
-  u.searchParams.set(key, message);
-  redirect(`${u.pathname}${u.search}${u.hash}`);
+  const sep = to.includes("?") ? "&" : "?";
+  redirect(`${to}${sep}${key}=${encodeURIComponent(message)}`);
 }
 
 async function requireUser() {
