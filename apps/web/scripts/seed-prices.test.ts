@@ -45,6 +45,9 @@ describe("seed-prices", () => {
   const KEY_CASES: [string, string][] = [
     ["anthropic/Claude-Fable-5.1-20260101", "claude-fable-5-1"],
     ["us.anthropic.claude-opus-5-5-v1:0", "claude-opus-5-5"],
+    ["global.anthropic.claude-opus-4-7-v1:0", "claude-opus-4-7"],
+    ["global.openai.gpt-daybreak-blue-6-sol", "gpt-daybreak-blue-6-sol"],
+    ["us-gov.anthropic.claude-3-5-sonnet-20240620-v1:0", "claude-3-5-sonnet"],
     ["gpt-5.1-codex-max", "gpt-5-1-codex-max"],
     ["claude-opus-5-5", "claude-opus-5-5"],
     ["gemini-3.1-pro@20260301", "gemini-3-1-pro"],
@@ -125,6 +128,27 @@ describe("seed-prices", () => {
   it("never emits a priced row with a zero input and output rate from missing data", () => {
     const t = buildPriceTable({ litellm: { "no-costs": { mode: "image_generation" } } });
     expect(t.has("no-costs")).toBe(false);
+  });
+
+  it("prefers global over regional Bedrock variants and preserves overrides > LiteLLM > models.dev on aliases", () => {
+    const t = buildPriceTable({
+      litellm: {
+        "us.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+        "global.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5 },
+        "gemini/gemini-tier-test": { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
+      },
+      modelsdev: {
+        google: { models: { "gemini-tier-test-20260101": { cost: { input: 99, output: 99 } } } },
+      },
+    });
+    expect(t.get("gpt-daybreak-blue-6-sol")).toMatchObject({ input: 2e-6, output: 1e-5 });
+    expect(t.get("gemini-tier-test")).toMatchObject({ input: 3e-6, output: 6e-6 });
+  });
+
+  it("emits valid SQL even when the table is empty", () => {
+    const sql = toSql(new Map(), "2026-09-22", new Set(["gpt-reserve"]));
+    expect(sql).not.toContain("insert into public.model_prices");
+    expect(sql).toContain("delete from public.model_prices where model in ('gpt-reserve');");
   });
 
   it("emits valid upsert SQL and the committed seed_prices.sql is current", () => {

@@ -45,7 +45,7 @@ returns text language sql immutable parallel safe set search_path = '' as $$
     regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
       lower(btrim(m)),
       '^.*/', ''),
-      '^(?:[a-z]{2,4}\.)?(?:anthropic|openai|google|meta|amazon)\.', ''),
+      '^(?:(?:global|us-gov|[a-z]{2,4})\.)?(?:anthropic|openai|google|meta|amazon)\.', ''),
       '-v[0-9]+(?::[0-9]+)?$', ''),
       '[-@][0-9]{8}$', ''),
       '-[0-9]{4}-[0-9]{2}-[0-9]{2}$', ''),

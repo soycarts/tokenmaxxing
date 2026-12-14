@@ -57,6 +57,9 @@ begin
   for c in select * from (values
     ('anthropic/Claude-Fable-5.1-20260101', 'claude-fable-5-1'),
     ('us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5'),
+    ('global.anthropic.claude-opus-4-7-v1:0', 'claude-opus-4-7'),
+    ('global.openai.gpt-daybreak-blue-6-sol', 'gpt-daybreak-blue-6-sol'),
+    ('us-gov.anthropic.claude-3-5-sonnet-20240620-v1:0', 'claude-3-5-sonnet'),
     ('gpt-5.1-codex-max', 'gpt-5-1-codex-max'),
     ('claude-opus-5-5', 'claude-opus-5-5'),
     ('gemini-3.1-pro@20260301', 'gemini-3-1-pro'),
