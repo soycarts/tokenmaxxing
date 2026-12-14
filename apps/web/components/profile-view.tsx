@@ -2,17 +2,21 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { Chips } from "@/components/chips";
 import { EmbedPanel } from "@/components/embed-panel";
-import { SourceIcons, sourceLabel } from "@/components/source-icons";
+import { SourceIcons } from "@/components/source-icons";
 import { Sparkline } from "@/components/sparkline";
 import { SponsorStrip, SponsorThisSpot } from "@/components/sponsor";
 import type { ProfilePage } from "@/lib/data";
+import { siteUrl } from "@/lib/env";
 import { formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "@/lib/format";
 import { PERIOD_LABEL, PERIODS } from "@/lib/periods";
 import { describePlans } from "@/lib/plans";
 import type { Sponsor } from "@/lib/sponsors";
 
 export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: Sponsor | null }) {
-  const roi = roiOf(p.api_equiv_usd, p.plan_period_usd);
+  const monthly = Number(p.plans_monthly_usd ?? p.plan_monthly_usd) || 0;
+  const days = Number(p.period_days) || 0;
+  const periodCost = monthly > 0 && days > 0 ? (monthly * days) / 30.4375 : Number(p.plan_period_usd) || 0;
+  const roi = roiOf(Number(p.api_equiv_usd) || 0, periodCost);
   const unpriced = p.models.filter((m) => !m.priced);
 
   return (
@@ -46,7 +50,6 @@ export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: S
           <dt className="text-sm text-ink-2">Tools</dt>
           <dd className="mt-2.5">
             {p.sources.length ? <SourceIcons sources={p.sources} /> : <span className="text-muted">none yet</span>}
-            <span className="sr-only">{p.sources.map(sourceLabel).join(", ")}</span>
           </dd>
         </div>
       </dl>
@@ -129,10 +132,10 @@ function RoiPoster({ p, roi }: { p: ProfilePage; roi: number | null }) {
     <section aria-label="Return on plan" className="sticker relative mt-10 overflow-hidden bg-gold text-on-gold">
       <div className="grid gap-2 px-5 pb-6 pt-6 sm:px-9 sm:pb-8 sm:pt-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
         <div className="min-w-0">
-          <p className={`display text-lg tracking-[0.04em] sm:text-xl md:pr-0 ${paidOff ? "pr-24 sm:pr-40" : ""}`}>
+          <p className={`display text-lg tracking-[0.04em] sm:text-xl md:pr-0 ${paidOff ? "pr-24 sm:pr-36" : ""}`}>
             {roi === null ? `API-equivalent value, ${periodWord}` : `Multiple of plan price, ${periodWord}`}
           </p>
-          <p className="display mt-3 text-[6.5rem] leading-[0.82] tracking-[-0.01em] sm:text-[11rem] lg:text-[15rem]">
+          <p className={`display mt-3 text-[clamp(3.75rem,15vw,15rem)] leading-[0.82] tracking-[-0.01em] md:pr-0 ${paidOff ? "pr-24 sm:pr-36" : ""}`}>
             {roi === null ? formatUsd(p.api_equiv_usd) : formatRoi(roi)}
           </p>
           <p className="mt-5 max-w-[54ch] text-[0.95rem] font-medium leading-relaxed sm:text-base">
@@ -159,7 +162,7 @@ function RoiPoster({ p, roi }: { p: ProfilePage; roi: number | null }) {
         )}
       </div>
       <div className="flex items-center justify-between gap-4 border-t-[2.5px] border-edge bg-surface px-5 py-3 text-ink sm:px-9">
-        <span className="truncate font-mono text-sm">tokenmaxxing.fyi/u/{p.handle}</span>
+        <span className="truncate font-mono text-sm">{siteUrl().replace(/^https?:\/\//, "")}/u/{p.handle}</span>
         <span className="display shrink-0 text-sm tracking-[0.05em]">At API list rates</span>
       </div>
     </section>

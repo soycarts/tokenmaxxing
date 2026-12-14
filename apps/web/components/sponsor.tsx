@@ -46,13 +46,16 @@ function Logo({ s, size }: { s: Sponsor; size: number }) {
 
 /** Above rank 1 on a board. `href` overrides the link (the /sponsors example points at the mailto). */
 export function SponsorRow({ s, href }: { s: Sponsor; href?: string }) {
+  const dest = href ?? s.url;
+  const external = !dest.startsWith("mailto:");
+  const linkProps = external ? { rel: "sponsored noopener", target: "_blank" as const } : {};
   return (
     <aside
       aria-label={`Sponsored: ${s.name}`}
-      className="relative grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 border-b-2 border-line bg-accent-soft py-3.5 pl-5 pr-4 shadow-[inset_5px_0_0_var(--accent)] sm:grid-cols-[4rem_1fr_auto] sm:gap-4 sm:pl-5 sm:pr-5"
+      className="relative grid grid-cols-1 items-center gap-x-3 gap-y-2 border-b-2 border-line bg-accent-soft py-3.5 pl-5 pr-4 shadow-[inset_5px_0_0_var(--accent)] sm:grid-cols-[4rem_1fr_auto] sm:gap-4 sm:pl-5 sm:pr-5"
     >
-      <SponsoredChip className="col-span-2 justify-self-start sm:col-span-1" />
-      <a href={href ?? s.url} rel="sponsored noopener" target="_blank" className="flex min-w-0 items-center gap-3 no-underline">
+      <SponsoredChip className="justify-self-start" />
+      <a href={dest} {...linkProps} className="flex min-w-0 items-center gap-3 no-underline">
         <Logo s={s} size={32} />
         <span className="min-w-0">
           <span className="block truncate font-semibold text-ink hover:underline">{s.name}</span>
@@ -60,9 +63,8 @@ export function SponsorRow({ s, href }: { s: Sponsor; href?: string }) {
         </span>
       </a>
       <a
-        href={href ?? s.url}
-        rel="sponsored noopener"
-        target="_blank"
+        href={dest}
+        {...linkProps}
         tabIndex={-1}
         aria-hidden="true"
         className="hidden text-sm font-semibold text-ink underline decoration-accent decoration-2 sm:block"

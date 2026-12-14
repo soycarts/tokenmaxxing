@@ -59,8 +59,8 @@ export function Statement() {
         </dl>
 
         <p className="-mx-5 -mb-5 mt-4 flex items-end justify-between gap-4 rounded-b-[19px] border-t-[2.5px] border-edge bg-gold px-5 pb-4 pt-3 text-on-gold sm:-mx-6 sm:px-6">
-          <span className="min-w-0 max-w-[9rem] pb-1 text-sm font-semibold leading-snug">Claude Max 20x, value per dollar paid</span>
-          <span className="display shrink-0 text-[4.4rem] leading-[0.85] min-[400px]:text-[5.2rem] sm:text-[6.2rem]">21.8×</span>
+          <span className="min-w-0 max-w-[9rem] pb-1 text-sm font-semibold leading-snug">Combined plans, value per dollar paid</span>
+          <span className="display shrink-0 text-[4.4rem] leading-[0.85] min-[400px]:text-[5.2rem] sm:text-[6.2rem]">11.2×</span>
         </p>
       </figure>
     </div>

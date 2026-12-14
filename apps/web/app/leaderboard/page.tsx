@@ -18,7 +18,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   const period = parsePeriod(sp.period);
   const placement = boardPlacement(metric);
   const [res, sponsor] = await Promise.all([getLeaderboard(period, metric), getSponsor(placement)]);
-  if (sponsor) after(() => recordImpression(sponsor, placement));
+  if (sponsor && res.configured && !res.error) after(() => recordImpression(sponsor, placement));
   const tab = TABS.find((t) => t.value === metric)!;
   const href = (m: Metric, p: Period) => `/leaderboard?metric=${m}&period=${p}`;
 
