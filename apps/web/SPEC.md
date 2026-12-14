@@ -76,7 +76,7 @@ API (all JSON, `app/api/v1/...`)
 
 ## Auth & env
 
-- GitHub OAuth through Supabase Auth. Server client via `@supabase/ssr` (`lib/supabase/server.ts`, `lib/supabase/client.ts`, `proxy.ts`/middleware for session refresh — use whatever Next 16 expects; check `~/dev/samefacts` for a working pattern).
+- GitHub OAuth through Supabase Auth. Server client via `@supabase/ssr` (`lib/supabase/server.ts`, `proxy.ts` for session refresh; interactive bits are Server Actions so no browser Supabase client is shipped).
 - Env: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET`. Ship `.env.example`.
 - The app must **build and render every page with no Supabase env set** (show an "not configured" state / empty leaderboards) so it can be deployed before the DB exists.
 

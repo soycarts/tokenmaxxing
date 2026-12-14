@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { BadgeStats } from "@/lib/badge";
 import type { Metric, Period } from "@/lib/periods";
 import { createAnonClient } from "@/lib/supabase/server";
+
+export type { BadgeStats };
 
 /** Typed wrappers around the SQL functions in supabase/schema.sql. */
 
@@ -103,8 +106,6 @@ export type OrgPage = {
   hidden_members: number;
   members: OrgMember[];
 };
-
-export type BadgeStats = { public: boolean; api_equiv_usd?: number | null; roi?: number | null; rank?: number | null };
 
 export type Result<T> = { configured: false } | { configured: true; data: T; error?: string };
 

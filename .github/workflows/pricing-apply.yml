@@ -3,7 +3,7 @@
 #
 # Repo secrets (Settings → Secrets and variables → Actions), see docs/LAUNCH.md:
 #   SUPABASE_ACCESS_TOKEN  personal access token from https://supabase.com/dashboard/account/tokens
-#   SUPABASE_PROJECT_REF   iitzmnrocuepimnhbkth
+#   SUPABASE_PROJECT_REF   <project ref from Supabase dashboard>
 name: pricing-apply
 
 on:
@@ -58,7 +58,11 @@ jobs:
             exit 1
           fi
 
-          expected=$(grep -oE 'pricing snapshot [0-9]{4}-[0-9]{2}-[0-9]{2}' apps/web/supabase/seed_prices.sql | head -1 | cut -d' ' -f3)
+          expected=$(grep -oE 'pricing snapshot [0-9]{4}-[0-9]{2}-[0-9]{2}' apps/web/supabase/seed_prices.sql | head -1 | cut -d' ' -f3 || true)
+          if [ -z "$expected" ]; then
+            echo "::error title=Missing snapshot date::Could not find 'pricing snapshot YYYY-MM-DD' header in apps/web/supabase/seed_prices.sql"
+            exit 1
+          fi
           jq -n --arg d "$expected" '{query: ("select count(*)::int as total, count(*) filter (where snapshot_date = date '\''" + $d + "'\'')::int as at_snapshot, max(snapshot_date)::text as latest from public.model_prices")}' > "$RUNNER_TEMP/verify.json"
           status=$(query "$RUNNER_TEMP/verify.json" "$RUNNER_TEMP/verify.out")
           if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
@@ -67,6 +71,11 @@ jobs:
             exit 1
           fi
           echo "model_prices after apply: $(cat "$RUNNER_TEMP/verify.out")"
+          at_snapshot=$(jq -r '.[0].at_snapshot // 0' "$RUNNER_TEMP/verify.out")
+          if ! [[ "$at_snapshot" =~ ^[0-9]+$ ]] || [ "$at_snapshot" -le 0 ]; then
+            echo "::error title=Empty snapshot apply::Expected >0 rows at snapshot $expected, got '${at_snapshot}'"
+            exit 1
+          fi
           {
             echo "### model_prices applied"
             echo

@@ -20,7 +20,7 @@ function mix(a: string, b: string, t: number): string {
     .join("")}`;
 }
 
-/** Back to front: the colour of each extrusion step, the first ~40% solid ink. */
+/** Front to back: the colour of each extrusion step, the first ~40% solid ink. */
 export function wordmarkTrail(steps: number): string[] {
   const solid = Math.round(steps * 0.4);
   const rest = steps - solid;
