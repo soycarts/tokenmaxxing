@@ -106,9 +106,18 @@ export default async function LinkPage({ searchParams }: { searchParams: Promise
       {flash}
       {used ? (
         <p className="mt-4 max-w-[56ch] text-lg text-ink-2">
-          {used.user_id === user.id && used.consumed_at
-            ? "This device is already linked. Go back to your terminal."
-            : "This code has already been used. Run `tokenmaxxing link` again for a new one."}
+          {used.user_id === user.id ? (
+            used.consumed_at ? (
+              "This device is already linked. Go back to your terminal."
+            ) : (
+              "Device linked — waiting for your terminal to pick up its token."
+            )
+          ) : (
+            <>
+              This code has already been used. Run{" "}
+              <code className="font-mono text-[0.9em] text-ink">tokenmaxxing link</code> again for a new one.
+            </>
+          )}
         </p>
       ) : (
         <form action={confirmLink} className="sticker mt-4 max-w-xl px-6 py-7 sm:px-8">

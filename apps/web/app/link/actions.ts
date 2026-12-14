@@ -29,7 +29,7 @@ export async function confirmLink(form: FormData) {
   if (!profile) fail(code, "Choose a handle first.");
 
   const { data: existing } = await admin.from("link_codes").select("code").eq("code", code).maybeSingle();
-  if (existing) fail(code, "This code has already been used. Run `tokenmaxxing link` again for a new one.");
+  if (existing) fail(code, "This code has already been used. Run tokenmaxxing link again for a new one.");
 
   const name = String(form.get("name") ?? "").trim().slice(0, 64) || "device";
   const { data: device, error: deviceError } = await admin
