@@ -38,11 +38,13 @@ const INT32_MAX = 2_147_483_647;
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const smallCount = z.number().int().nonnegative().max(INT32_MAX);
 
+const NO_CTRL = /^[^\u0000-\u001f\u007f]+$/;
+
 export const rowSchema = z.object({
   v: z.literal(1).optional(),
   ts: z.string(),
   source: z.enum(SOURCES),
-  model: z.string().trim().min(1).max(128),
+  model: z.string().trim().min(1).max(128).regex(NO_CTRL, "must not contain control characters"),
   input: count,
   cache_read: count,
   cache_write_5m: count,
@@ -55,7 +57,7 @@ export const rowSchema = z.object({
 
 export const envelopeSchema = z.object({
   v: z.literal(1),
-  deviceId: z.string().min(1).max(64),
+  deviceId: z.string().min(1).max(64).regex(NO_CTRL, "must not contain control characters"),
   /** How coarse the rows are. Absent means hourly, which is what every CLI before 0.2 sent. */
   granularity: z.enum(GRANULARITIES).default("hour"),
   /** Delete every row the site holds for this device before writing this batch. */

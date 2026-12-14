@@ -126,9 +126,10 @@ describe("validatePush rows", () => {
     expect(single.rows[0]).toMatchObject({ reasoning: 0, requests: 0, conversations: 0 });
   });
 
-  it("rejects empty or oversized model names", () => {
-    const res = rejectedReasons([row({ model: "" }), row({ model: "x".repeat(129) })]);
-    expect(res.rejected).toHaveLength(2);
+  it("rejects empty, oversized, or control-character model names and deviceIds", () => {
+    const res = rejectedReasons([row({ model: "" }), row({ model: "x".repeat(129) }), row({ model: "bad\u0000model" }), row({ model: "bad\nmodel" })]);
+    expect(res.rejected).toHaveLength(4);
+    expect(validatePush(body([row()], { deviceId: "dev\u00001" }), NOW).ok).toBe(false);
   });
 });
 

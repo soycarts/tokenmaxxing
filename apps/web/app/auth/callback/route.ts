@@ -13,6 +13,5 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) return NextResponse.redirect(new URL(next, url.origin));
   }
-  const message = url.searchParams.get("error_description") ?? "Sign-in did not complete. Try again.";
-  return NextResponse.redirect(new URL(`/me?error=${encodeURIComponent(message)}`, url.origin));
+  return NextResponse.redirect(new URL(`/me?error=${encodeURIComponent("Sign-in did not complete. Try again.")}`, url.origin));
 }

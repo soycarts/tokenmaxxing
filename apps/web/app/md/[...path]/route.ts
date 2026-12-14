@@ -2,7 +2,7 @@ import { homeMarkdown, leaderboardMarkdown, MARKDOWN_TYPE, profileMarkdown, setu
 import { legalDoc } from "@/lib/content";
 import { getLeaderboard, getProfilePage } from "@/lib/data";
 import { siteUrl } from "@/lib/env";
-import { PUBLIC_CACHE, textResponse } from "@/lib/http";
+import { PUBLIC_CACHE, safeDecode, textResponse } from "@/lib/http";
 import { HANDLE_RE, parseMetric, parsePeriod } from "@/lib/periods";
 import { boardPlacement } from "@/lib/sponsors";
 import { getSponsor } from "@/lib/sponsors-data";
@@ -12,10 +12,13 @@ import { getSponsor } from "@/lib/sponsors-data";
  * `Accept: text/markdown` or `?format=md` (see lib/negotiate.ts). Also addressable directly.
  */
 export async function GET(request: Request, ctx: { params: Promise<{ path: string[] }> }) {
-  const path = (await ctx.params).path.map(decodeURIComponent);
+  const rawPath = (await ctx.params).path;
+  const decoded = rawPath.map(safeDecode);
+  const md = (body: string, cache = STATIC_DOC_CACHE, status = 200) => textResponse(body, MARKDOWN_TYPE, cache, status);
+  if (decoded.some((s) => s === null)) return md("# Not found\n", PUBLIC_CACHE, 404);
+  const path = decoded as string[];
   const sp = new URL(request.url).searchParams;
   const base = siteUrl();
-  const md = (body: string, cache = STATIC_DOC_CACHE, status = 200) => textResponse(body, MARKDOWN_TYPE, cache, status);
 
   switch (path.join("/")) {
     case "home":

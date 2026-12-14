@@ -27,9 +27,13 @@ create or replace function public.gen_code(len int)
 returns text language plpgsql volatile set search_path = '' as $$
 declare
   alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  b bytea := extensions.gen_random_bytes(len);
+  b bytea;
   result text := '';
 begin
+  if len is null or len < 1 or len > 64 then
+    raise exception 'len must be between 1 and 64' using errcode = '22023';
+  end if;
+  b := extensions.gen_random_bytes(len);
   for i in 0 .. len - 1 loop
     result := result || substr(alphabet, (get_byte(b, i) % 32) + 1, 1);
   end loop;
@@ -98,9 +102,9 @@ returns numeric language sql immutable parallel safe set search_path = '' as $$
             else
               case
                 when not (l.line ? 'qty') then 1
-                when (l.line ->> 'qty')::numeric between 1 and 99
-                     and (l.line ->> 'qty')::numeric = trunc((l.line ->> 'qty')::numeric)
-                  then (l.line ->> 'qty')::numeric
+                when (l.line -> 'qty')::numeric between 1 and 99
+                     and (l.line -> 'qty')::numeric = trunc((l.line -> 'qty')::numeric)
+                  then (l.line -> 'qty')::numeric
               end
               * case
                   when jsonb_typeof(l.line -> 'plan') <> 'string' then null
@@ -110,8 +114,11 @@ returns numeric language sql immutable parallel safe set search_path = '' as $$
                       when jsonb_typeof(l.line -> 'monthly') <> 'number' then null
                       else
                         case
-                          when round((l.line ->> 'monthly')::numeric, 2) between 0.01 and 10000
-                            then round((l.line ->> 'monthly')::numeric, 2)
+                          when (l.line -> 'monthly')::numeric between 0.005 and 10000.005 then
+                            case
+                              when round((l.line -> 'monthly')::numeric, 2) between 0.01 and 10000
+                                then round((l.line -> 'monthly')::numeric, 2)
+                            end
                         end
                     end
                   else public.plan_price_usd(e.key, l.line ->> 'plan')
@@ -177,9 +184,11 @@ revoke update, delete on public.profiles from authenticated;
 grant update (display_name, avatar_url, public, plans) on public.profiles to authenticated;
 
 -- Plans are a few lines per provider; this only stops someone storing a huge document through
--- the column grant above.
+-- the column grant above. Avatars must use https://.
 alter table public.profiles drop constraint if exists profiles_plans_size;
-alter table public.profiles add constraint profiles_plans_size check (octet_length(plans::text) <= 16384);
+alter table public.profiles add constraint profiles_plans_size check (octet_length(plans::text) <= 4096) not valid;
+alter table public.profiles drop constraint if exists profiles_avatar_url_https;
+alter table public.profiles add constraint profiles_avatar_url_https check (avatar_url is null or avatar_url ~ '^https://') not valid;
 
 -- ------------------------------------------------------------------------------- devices
 create table if not exists public.devices (
@@ -225,12 +234,15 @@ create table if not exists public.link_codes (
   code text primary key check (code ~ '^[A-HJ-NP-Z2-9]{8}$'),
   user_id uuid references public.profiles (id) on delete cascade,
   token_plain text,
-  device_id uuid references public.devices (id) on delete cascade,
+  device_id uuid references public.devices (id) on delete set null,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default now() + interval '10 minutes',
   consumed_at timestamptz
 );
 create index if not exists link_codes_expires_idx on public.link_codes (expires_at);
+alter table public.link_codes drop constraint if exists link_codes_device_id_fkey;
+alter table public.link_codes add constraint link_codes_device_id_fkey
+  foreign key (device_id) references public.devices (id) on delete set null;
 
 alter table public.link_codes enable row level security;
 revoke all on public.link_codes from anon, authenticated;
@@ -329,33 +341,22 @@ create policy "orgs delete owner" on public.orgs
   using (owner_id = auth.uid());
 
 -- invite_code is never readable through the API: members get it from org_page().
+-- owner_id is readable only to signed-in users.
 -- Orgs are created through create_org(), which also adds the owner as a member.
 revoke insert, update, delete on public.orgs from anon, authenticated;
 revoke select on public.orgs from anon, authenticated;
-grant select (id, slug, name, owner_id, public, created_at) on public.orgs to anon, authenticated;
+grant select (id, slug, name, public, created_at) on public.orgs to anon;
+grant select (id, slug, name, owner_id, public, created_at) on public.orgs to authenticated;
 grant update (name, public) on public.orgs to authenticated;
 grant delete on public.orgs to authenticated;
 
 alter table public.org_members enable row level security;
 
+-- Member lists and membership changes go through org_page(), my_orgs(), join_org(), and leave_org().
 drop policy if exists "org members read" on public.org_members;
-create policy "org members read" on public.org_members
-  for select to anon, authenticated
-  using (
-    public.is_org_member(org_id)
-    or exists (select 1 from public.orgs o where o.id = org_id and o.public)
-  );
-
 drop policy if exists "org members leave or owner removes" on public.org_members;
-create policy "org members leave or owner removes" on public.org_members
-  for delete to authenticated
-  using (
-    user_id = auth.uid()
-    or exists (select 1 from public.orgs o where o.id = org_id and o.owner_id = auth.uid())
-  );
 
-revoke insert, update, delete on public.org_members from anon, authenticated;
-grant delete on public.org_members to authenticated;
+revoke all on public.org_members from anon, authenticated;
 
 -- -------------------------------------------------------------------------- model_prices
 create table if not exists public.model_prices (
@@ -597,7 +598,7 @@ language sql stable security definer set search_path = '' as $$
     join public.profiles p on p.id = x.user_id
     where p.public
   ), best as (
-    select wk.model, sum(wk.usd) as usd from wk where wk.priced group by wk.model order by 2 desc limit 1
+    select wk.model, sum(wk.usd) as usd from wk where wk.priced group by wk.model order by 2 desc, wk.model asc limit 1
   ), mo as (
     select x.usd from public._priced('month') x
     join public.profiles p on p.id = x.user_id
@@ -653,6 +654,7 @@ begin
     'plan_monthly_usd', plan_monthly,
     'period_days', round(v_days, 2),
     'plan_period_usd', round(plan_monthly * v_days / 30.4375, 2),
+    'roi', case when plan_monthly > 0 and v_days > 0 then round(v_usd / (plan_monthly * v_days / 30.4375), 4) end,
     'api_equiv_usd', round(v_usd, 4),
     'tokens_total', v_tokens,
     'output_tokens', v_output,
@@ -664,15 +666,14 @@ begin
     'last_push_at', (
       select max(d.last_push_at) from public.devices d where d.user_id = pr.id
     ),
-    -- v0.2: how coarse the rows from the most recently pushed device are (hour|day|week).
+    -- v0.2: how coarse the rows from the most recently pushed device with buckets are (hour|day|week).
     'granularity', coalesce((
-      select b.granularity from public.buckets b
-      where b.device_id = (
-        select d.id from public.devices d
-        where d.user_id = pr.id and d.last_push_at is not null
-        order by d.last_push_at desc limit 1
-      )
-      order by b.ts desc limit 1
+      select b.granularity
+      from public.buckets b
+      join public.devices d on d.id = b.device_id
+      where d.user_id = pr.id
+      order by d.last_push_at desc nulls last, b.ts desc
+      limit 1
     ), 'hour'),
     'models', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -740,7 +741,8 @@ begin
   select count(*)::int + 1 into my_rank
   from public._period_stats(p_period) o
   join public.profiles op on op.id = o.user_id
-  where op.public and o.api_equiv_usd > v_usd;
+  where op.public and o.tokens_total > 0
+    and (o.api_equiv_usd > v_usd or (o.api_equiv_usd = v_usd and op.handle < pr.handle));
 
   return jsonb_build_object(
     'public', true,
@@ -842,7 +844,43 @@ begin
   return o.slug;
 end $$;
 
+create or replace function public.leave_org(p_slug text)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  o public.orgs%rowtype;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select * into o from public.orgs where slug = lower(btrim(p_slug));
+  if not found then raise exception 'org not found' using errcode = 'P0002'; end if;
+  if o.owner_id = uid then raise exception 'org owner cannot leave; delete the org instead' using errcode = '42501'; end if;
+  delete from public.org_members where org_id = o.id and user_id = uid;
+  if not found then raise exception 'not a member of this org' using errcode = 'P0002'; end if;
+end $$;
+
 -- ============================================================ service-role functions
+
+-- Atomically creates a linked device, its hashed API token, and the pending link_codes row
+-- in one transaction so a partial failure never leaves an orphaned device or active token.
+create or replace function public.create_link_device(
+  p_code text, p_user uuid, p_name text, p_token_hash text, p_token_plain text
+)
+returns uuid language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_device uuid;
+begin
+  insert into public.devices (user_id, name)
+  values (p_user, coalesce(nullif(btrim(p_name), ''), 'device'))
+  returning id into v_device;
+
+  insert into public.api_tokens (token_hash, user_id, device_id)
+  values (p_token_hash, p_user, v_device);
+
+  insert into public.link_codes (code, user_id, token_plain, device_id)
+  values (p_code, p_user, p_token_plain, v_device);
+
+  return v_device;
+end $$;
 
 -- Hands the plaintext token to the polling CLI exactly once. The `token_plain is not null`
 -- predicate is re-checked under the row lock, so two concurrent polls cannot both win.
@@ -886,15 +924,18 @@ begin
     user_id, device_id, ts, source, model, granularity,
     input, cache_read, cache_write_5m, cache_write_1h, output, reasoning, requests, conversations
   )
-  select v_user, p_device, r.ts, r.source, r.model, coalesce(r.granularity, 'hour'),
+  select distinct on (r.ts, r.source, r.model)
+    v_user, p_device, r.ts, r.source, r.model, coalesce(r.granularity, 'hour'),
     coalesce(r.input, 0), coalesce(r.cache_read, 0), coalesce(r.cache_write_5m, 0),
     coalesce(r.cache_write_1h, 0), coalesce(r.output, 0), coalesce(r.reasoning, 0),
     coalesce(r.requests, 0), coalesce(r.conversations, 0)
-  from jsonb_to_recordset(p_rows) as r(
+  from jsonb_array_elements(p_rows) with ordinality as e(val, ord)
+  cross join lateral jsonb_to_record(e.val) as r(
     ts timestamptz, source text, model text, granularity text,
     input bigint, cache_read bigint, cache_write_5m bigint, cache_write_1h bigint,
     output bigint, reasoning bigint, requests int, conversations int
   )
+  order by r.ts, r.source, r.model, e.ord desc
   on conflict (device_id, ts, source, model) do update set
     granularity = excluded.granularity, input = excluded.input, cache_read = excluded.cache_read,
     cache_write_5m = excluded.cache_write_5m, cache_write_1h = excluded.cache_write_1h,
@@ -921,6 +962,10 @@ returns int language plpgsql volatile security definer set search_path = '' as $
 declare
   n int;
 begin
+  update public.link_codes lc
+  set token_plain = null
+  where lc.consumed_at is null and lc.expires_at < now() and lc.token_plain is not null;
+
   delete from public.api_tokens t
   using public.link_codes lc
   where lc.device_id = t.device_id and lc.consumed_at is null and lc.expires_at < now();
@@ -938,22 +983,27 @@ end $$;
 -- ================================================================================ grants
 -- Postgres grants EXECUTE to PUBLIC on every new function, and Supabase adds anon and
 -- authenticated. Take it all back, then grant exactly what each role needs.
+revoke execute on function public.gen_code(int) from public, anon, authenticated;
 revoke execute on function public._priced(text, uuid) from public, anon, authenticated;
 revoke execute on function public._period_stats(text, uuid) from public, anon, authenticated;
+revoke execute on function public.create_link_device(text, uuid, text, text, text) from public, anon, authenticated;
 revoke execute on function public.consume_link_code(text) from public, anon, authenticated;
 revoke execute on function public.cleanup_link_codes() from public, anon, authenticated;
 revoke execute on function public.create_org(text, text, boolean) from public, anon;
 revoke execute on function public.join_org(text) from public, anon;
+revoke execute on function public.leave_org(text) from public, anon;
 revoke execute on function public.my_orgs() from public, anon;
 revoke execute on function public.replace_device_buckets(uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.record_sponsor_impression(uuid, text, int) from public, anon, authenticated;
 
+grant execute on function public.create_link_device(text, uuid, text, text, text) to service_role;
 grant execute on function public.consume_link_code(text) to service_role;
 grant execute on function public.cleanup_link_codes() to service_role;
 grant execute on function public.replace_device_buckets(uuid, jsonb) to service_role;
 grant execute on function public.record_sponsor_impression(uuid, text, int) to service_role;
 grant execute on function public.create_org(text, text, boolean) to authenticated;
 grant execute on function public.join_org(text) to authenticated;
+grant execute on function public.leave_org(text) to authenticated;
 grant execute on function public.my_orgs() to authenticated;
 
 grant execute on function public.user_period_stats(text) to anon, authenticated;

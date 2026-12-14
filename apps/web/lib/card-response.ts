@@ -5,15 +5,22 @@ import { HANDLE_RE, type Period } from "./periods";
 
 export const IMAGE_CACHE = "public, max-age=60, s-maxage=60, stale-while-revalidate=300";
 
+export type CardResult = { svg: string; cacheable: boolean };
+
 /**
- * The card SVG for a handle. Sessionless, so a private profile is private here even to its
- * owner (the card is for other people's pages). Unknown and private handles look the same.
+ * The card SVG for a handle plus whether the response may be cached publicly. Sessionless,
+ * so a private profile is private here even to its owner. Transient errors and unconfigured
+ * states are marked non-cacheable so outages are not pinned in CDN caches.
  */
-export async function cardSvg(handle: string, period: Period, size: CardSize, theme: CardTheme): Promise<string> {
-  if (!HANDLE_RE.test(handle)) return renderMessageCard(null, "private", size, theme);
+export async function cardResponse(handle: string, period: Period, size: CardSize, theme: CardTheme): Promise<CardResult> {
+  if (!HANDLE_RE.test(handle)) return { svg: renderMessageCard(null, "private", size, theme), cacheable: true };
   const res = await getProfilePage(handle, period);
-  if (!res.configured) return renderMessageCard(handle, "not connected", size, theme);
-  if (res.error) return renderMessageCard(handle, "unavailable", size, theme);
-  if (!res.data || !res.data.public) return renderMessageCard(handle, "private", size, theme);
-  return renderCard(cardDataFromProfile(res.data), size, theme);
+  if (!res.configured) return { svg: renderMessageCard(handle, "not connected", size, theme), cacheable: false };
+  if (res.error) return { svg: renderMessageCard(handle, "unavailable", size, theme), cacheable: false };
+  if (!res.data || !res.data.public) return { svg: renderMessageCard(handle, "private", size, theme), cacheable: true };
+  return { svg: renderCard(cardDataFromProfile(res.data), size, theme), cacheable: true };
+}
+
+export async function cardSvg(handle: string, period: Period, size: CardSize, theme: CardTheme): Promise<string> {
+  return (await cardResponse(handle, period, size, theme)).svg;
 }

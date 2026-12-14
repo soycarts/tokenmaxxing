@@ -28,21 +28,31 @@ export async function proxy(request: NextRequest) {
   if (!request.cookies.getAll().some((c) => c.name.startsWith("sb-"))) return NextResponse.next({ request });
 
   let response = NextResponse.next({ request });
+  const replay = new Map<string, () => void>();
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (items) => {
-        for (const { name, value } of items) request.cookies.set(name, value);
+        for (const { name, value, options } of items) {
+          request.cookies.set(name, value);
+          replay.set(name, () => response.cookies.set(name, value, options));
+        }
         response = NextResponse.next({ request });
-        for (const { name, value, options } of items) response.cookies.set(name, value, options);
+        for (const apply of replay.values()) apply();
       },
     },
   });
-  // Validates the JWT and refreshes it if expired; the result itself is not needed here.
-  await supabase.auth.getClaims();
+  // Validates the JWT and refreshes it if expired; a transient auth outage should not break page loads.
+  try {
+    await supabase.auth.getClaims();
+  } catch (err) {
+    console.error("[proxy getClaims]", err instanceof Error ? err.message : String(err));
+  }
   return response;
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/|badge/|card/|embed/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|api/|auth/|badge/|card/|embed/|fonts/|robots\\.txt|sitemap\\.xml|llms\\.txt|\\.well-known/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|ttf|woff2?|md)$).*)",
+  ],
 };

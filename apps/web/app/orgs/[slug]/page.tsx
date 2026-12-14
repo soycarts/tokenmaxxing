@@ -6,6 +6,7 @@ import { Chips } from "@/components/chips";
 import { NotConfigured } from "@/components/not-configured";
 import { getOrgPage } from "@/lib/data";
 import { formatTokens, formatUsd } from "@/lib/format";
+import { safeDecode } from "@/lib/http";
 import { PERIOD_LABEL, PERIODS, SLUG_RE, parsePeriod } from "@/lib/periods";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,11 +16,13 @@ type Props = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  return { title: `/orgs/${(await params).slug}` };
+  const decoded = safeDecode((await params).slug);
+  return { title: decoded ? `/orgs/${decoded.toLowerCase()}` : "Org" };
 }
 
 export default async function OrgRoute({ params, searchParams }: Props) {
-  const slug = decodeURIComponent((await params).slug).toLowerCase();
+  const decoded = safeDecode((await params).slug);
+  const slug = decoded ? decoded.toLowerCase() : "";
   const period = parsePeriod((await searchParams).period, "month");
   if (!SLUG_RE.test(slug)) notFound();
 

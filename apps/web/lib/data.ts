@@ -67,6 +67,8 @@ export type ProfilePage = {
   /** Older name for plans_monthly_usd. */
   plan_monthly_usd: number;
   plan_period_usd: number;
+  /** Unrounded period ROI computed in SQL; absent before this schema revision is applied. */
+  roi?: number | null;
   api_equiv_usd: number;
   tokens_total: number;
   output_tokens: number;

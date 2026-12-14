@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { json } from "@/lib/http";
 import { validatePush } from "@/lib/push";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { bearerToken, hashApiToken } from "@/lib/tokens";
 
@@ -8,6 +9,40 @@ export const maxDuration = 30;
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // 5000 rows at ~300 bytes each, with room to spare
 const CHUNK = 1000;
+const limitIp = createRateLimiter(120, 60_000);
+const limitToken = createRateLimiter(60, 60_000);
+
+async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
+  if (!request.body) {
+    const text = await request.text();
+    return Buffer.byteLength(text, "utf8") > maxBytes ? null : text;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(merged);
+}
 
 /**
  * POST /api/v1/push. Bearer device token → (user, device). Body
@@ -21,8 +56,15 @@ const CHUNK = 1000;
  * validated, never trusted for authorisation.
  */
 export async function POST(request: Request) {
+  const ipGate = limitIp(clientIp(request.headers));
+  if (!ipGate.ok) return json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(ipGate.retryAfterS) } });
+
   const token = bearerToken(request.headers.get("authorization"));
   if (!token) return json({ error: "missing_token" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+
+  const tokenHash = hashApiToken(token);
+  const tokGate = limitToken(tokenHash);
+  if (!tokGate.ok) return json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(tokGate.retryAfterS) } });
 
   const admin = createAdminClient();
   if (!admin) return json({ error: "not_configured" }, { status: 503 });
@@ -30,7 +72,7 @@ export async function POST(request: Request) {
   const { data: auth, error: authError } = await admin
     .from("api_tokens")
     .select("token_hash, user_id, device_id")
-    .eq("token_hash", hashApiToken(token))
+    .eq("token_hash", tokenHash)
     .maybeSingle();
   if (authError) {
     console.error("[push auth]", authError.message);
@@ -38,13 +80,17 @@ export async function POST(request: Request) {
   }
   if (!auth) return json({ error: "invalid_token" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
 
-  const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > MAX_BODY_BYTES) return json({ error: "body_too_large" }, { status: 413 });
+  const rawLen = request.headers.get("content-length");
+  if (rawLen !== null) {
+    const length = Number(rawLen);
+    if (!Number.isFinite(length) || length < 0) return json({ error: "invalid_content_length" }, { status: 400 });
+    if (length > MAX_BODY_BYTES) return json({ error: "body_too_large" }, { status: 413 });
+  }
 
   let body: unknown;
   try {
-    const text = await request.text();
-    if (text.length > MAX_BODY_BYTES) return json({ error: "body_too_large" }, { status: 413 });
+    const text = await readLimitedText(request, MAX_BODY_BYTES);
+    if (text === null) return json({ error: "body_too_large" }, { status: 413 });
     body = JSON.parse(text);
   } catch {
     return json({ error: "invalid_json" }, { status: 400 });
@@ -54,6 +100,11 @@ export async function POST(request: Request) {
   if (!result.ok) return json({ error: result.error, issues: result.issues }, { status: 400 });
 
   if (result.replaceDevice) {
+    // Do not wipe a device's history when every row in the batch was rejected; return 422 so the
+    // CLI aborts without advancing lastPushedGranularity or sending follow-up batches.
+    if (result.rows.length === 0 && result.rejected.length > 0) {
+      return json({ error: "replace_rejected", accepted: 0, rejected: result.rejected, replaced: false }, { status: 422 });
+    }
     // One statement, one transaction: delete the device's rows, insert this batch.
     const { data: written, error } = await admin.rpc("replace_device_buckets", {
       p_device: auth.device_id,
@@ -72,6 +123,7 @@ export async function POST(request: Request) {
     const { error } = await admin.from("buckets").upsert(rows.slice(i, i + CHUNK), { onConflict: "device_id,ts,source,model" });
     if (error) {
       console.error("[push upsert]", error.message);
+      if (i > 0) await touch(admin, auth);
       return json({ error: "server_error", accepted: i }, { status: 500 });
     }
   }

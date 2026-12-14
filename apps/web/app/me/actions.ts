@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { suggestSlug } from "@/lib/handles";
+import { safeAvatarUrl } from "@/lib/http";
 import { HANDLE_RE, SLUG_RE } from "@/lib/periods";
 import { applyPlanOp, invalidRows, rowsFromForm, sanitizePlans, type PlansFormState } from "@/lib/plans";
 import { safeNext } from "@/lib/redirect";
@@ -37,7 +38,7 @@ export async function createProfile(form: FormData) {
     id: user.id,
     handle,
     display_name: user.name?.slice(0, 64) ?? null,
-    avatar_url: user.avatarUrl?.slice(0, 512) ?? null,
+    avatar_url: safeAvatarUrl(user.avatarUrl),
   });
   if (error) {
     if (error.code === "23505") back(next, "error", error.message.includes("pkey") ? "You already have a handle." : `@${handle} is taken.`);
@@ -119,12 +120,15 @@ export async function joinOrg(form: FormData) {
 }
 
 export async function leaveOrg(form: FormData) {
-  const { supabase, user } = await requireUser();
-  const slug = String(form.get("slug") ?? "");
-  const { data: org } = await supabase.from("orgs").select("id").eq("slug", slug).maybeSingle();
-  if (!org) back("/me", "error", "Org not found.");
-  const { error } = await supabase.from("org_members").delete().eq("org_id", org.id).eq("user_id", user.id);
-  if (error) back("/me", "error", "Could not leave the org.");
+  const { supabase } = await requireUser();
+  const slug = String(form.get("slug") ?? "").trim().toLowerCase();
+  if (!slug) back("/me", "error", "Org not found.");
+  const { error } = await supabase.rpc("leave_org", { p_slug: slug });
+  if (error) {
+    if (error.code === "42501") back("/me", "error", "You own this org; delete it instead.");
+    if (error.code === "P0002") back("/me", "error", "Org not found.");
+    back("/me", "error", "Could not leave the org.");
+  }
   back("/me", "ok", "Left the org.");
 }
 

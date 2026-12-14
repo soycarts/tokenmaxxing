@@ -32,23 +32,16 @@ export async function confirmLink(form: FormData) {
   if (existing) fail(code, "This code has already been used. Run `tokenmaxxing link` again for a new one.");
 
   const name = String(form.get("name") ?? "").trim().slice(0, 64) || "device";
-  const { data: device, error: deviceError } = await admin
-    .from("devices")
-    .insert({ user_id: user.id, name })
-    .select("id")
-    .single();
-  if (deviceError || !device) fail(code, "Could not create the device.");
-
   const token = generateApiToken();
-  const { error: tokenError } = await admin
-    .from("api_tokens")
-    .insert({ token_hash: hashApiToken(token), user_id: user.id, device_id: device.id });
-  const { error: codeError } = tokenError
-    ? { error: tokenError }
-    : await admin.from("link_codes").insert({ code, user_id: user.id, token_plain: token, device_id: device.id });
-  if (tokenError || codeError) {
-    await admin.from("devices").delete().eq("id", device.id); // cascades to the token
-    fail(code, codeError?.code === "23505" ? "This code has already been used." : "Could not link the device.");
+  const { error: linkError } = await admin.rpc("create_link_device", {
+    p_code: code,
+    p_user: user.id,
+    p_name: name,
+    p_token_hash: hashApiToken(token),
+    p_token_plain: token,
+  });
+  if (linkError) {
+    fail(code, linkError.code === "23505" ? "This code has already been used." : "Could not link the device.");
   }
 
   redirect(`/link?code=${code}&done=1`);

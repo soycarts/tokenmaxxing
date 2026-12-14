@@ -277,8 +277,13 @@ begin
   where handle = 'tm-test-carol';
   if not found then raise exception 'carol could not save plans in the list shape'; end if;
   begin
-    update public.profiles set plans = jsonb_build_object('claude', repeat('x', 20000)) where handle = 'tm-test-carol';
-    raise exception 'an oversized plans document was accepted';
+    update public.profiles set plans = jsonb_build_object('claude', repeat('x', 5000)) where handle = 'tm-test-carol';
+    raise exception 'an oversized plans document (>4KB) was accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.profiles set avatar_url = 'http://example.com/a.png' where handle = 'tm-test-carol';
+    raise exception 'non-https avatar_url was accepted';
   exception when check_violation then null;
   end;
   update public.profiles set public = true where handle = 'tm-test-bob';
@@ -322,12 +327,64 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
+    perform owner_id from public.orgs;
+    raise exception 'anon can select orgs.owner_id';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform user_id from public.org_members;
+    raise exception 'anon can select org_members';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.gen_code(8);
+    raise exception 'anon can call gen_code';
+  exception when insufficient_privilege then null;
+  end;
+  begin
     perform public.consume_link_code('ABCDEFGH');
     raise exception 'anon can call consume_link_code';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.leave_org('tm-test-org');
+    raise exception 'anon can call leave_org';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
+
+-- org owner cannot leave their own org; non-owner member can leave via leave_org()
+select set_config('request.jwt.claims', json_build_object('sub', alice, 'role', 'authenticated')::text, true) from t_ids;
+set local role authenticated;
+do $$
+begin
+  begin
+    perform public.leave_org('tm-test-org');
+    raise exception 'org owner was allowed to leave own org';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', json_build_object('sub', carol, 'role', 'authenticated')::text, true) from t_ids;
+set local role authenticated;
+do $$
+begin
+  perform public.leave_org('tm-test-org');
+  begin
+    perform public.leave_org('tm-test-org');
+    raise exception 'leaving a second time should fail';
+  exception when no_data_found then null;
+  end;
+end $$;
+reset role;
+do $$
+begin
+  if (select count(*) from public.org_members where org_id = (select id from public.orgs where slug = 'tm-test-org')) <> 1 then
+    raise exception 'carol should have been removed from tm-test-org';
+  end if;
+end $$;
 
 -- ----------------------------------------------------------------- link-code handoff
 insert into public.link_codes (code, user_id, token_plain, device_id)
@@ -407,9 +464,17 @@ begin
   -- an empty batch clears the device
   if public.replace_device_buckets(dev, '[]'::jsonb) <> 0 then raise exception 'empty replace'; end if;
   if exists (select 1 from public.buckets where device_id = dev) then raise exception 'empty replace kept rows'; end if;
-  perform public.replace_device_buckets(dev, jsonb_build_array(
+  -- duplicate keys in one batch keep the last row instead of raising SQLSTATE 21000
+  if public.replace_device_buckets(dev, jsonb_build_array(
     jsonb_build_object('ts', mon, 'source', 'codex', 'model', 'tm-test-model', 'granularity', 'week',
-      'input', 1000000, 'cache_read', 0, 'cache_write_5m', 0, 'cache_write_1h', 0, 'output', 0)));
+      'input', 1, 'cache_read', 0, 'cache_write_5m', 0, 'cache_write_1h', 0, 'output', 0),
+    jsonb_build_object('ts', mon, 'source', 'codex', 'model', 'tm-test-model', 'granularity', 'week',
+      'input', 1000000, 'cache_read', 0, 'cache_write_5m', 0, 'cache_write_1h', 0, 'output', 0))) <> 1 then
+    raise exception 'duplicate replace_device_buckets should keep 1 row';
+  end if;
+  if (select input from public.buckets where device_id = dev limit 1) <> 1000000 then
+    raise exception 'duplicate replace_device_buckets should keep last row';
+  end if;
 
   begin
     perform public.replace_device_buckets('00000000-0000-4000-8000-0000000000ff', '[]'::jsonb);

@@ -80,13 +80,20 @@ describe("GET /card/{handle}.svg", () => {
     const svg = await (await get("/card/%3Cscript%3E.svg")).text();
     expect(svg).toContain(">PRIVATE</text>");
     expect(asked).toEqual([]);
+    const badPct = await GET(new Request("http://localhost/card/%ZZ.svg"), { params: Promise.resolve({ file: "%ZZ.svg" }) });
+    expect(badPct.status).toBe(200);
+    expect(await badPct.text()).toContain(">PRIVATE</text>");
   });
 
-  it("not configured and errors are grey cards too", async () => {
+  it("not configured and errors are grey cards and are not cached", async () => {
     result = { configured: false };
-    expect(await (await get("/card/carter.svg")).text()).toContain(">NOT CONNECTED</text>");
+    const unconf = await get("/card/alice.svg");
+    expect(unconf.headers.get("cache-control")).toBe("no-store");
+    expect(await unconf.text()).toContain(">NOT CONNECTED</text>");
     result = { configured: true, data: null, error: "boom" };
-    expect(await (await get("/card/carter.svg")).text()).toContain(">UNAVAILABLE</text>");
+    const err = await get("/card/alice.svg");
+    expect(err.headers.get("cache-control")).toBe("no-store");
+    expect(await err.text()).toContain(">UNAVAILABLE</text>");
   });
 
   it("404s anything that is not .svg", async () => {

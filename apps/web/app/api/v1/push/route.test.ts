@@ -115,6 +115,25 @@ describe("POST /api/v1/push", () => {
     expect(calls.filter((c) => c.op !== "update")).toEqual([]);
   });
 
+  it("replaceDevice returns 422 and preserves device rows when every row in the batch is rejected", async () => {
+    const res = await push({
+      v: 1,
+      deviceId: "d",
+      granularity: "week",
+      replaceDevice: true,
+      rows: [row("2020-01-07T00:00:00Z")], // Tuesday, not Monday
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: "replace_rejected",
+      accepted: 0,
+      rejected: [{ index: 0, reason: expect.stringContaining("Monday") }],
+      replaced: false,
+    });
+    expect(calls.some((c) => c.op === "rpc")).toBe(false);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
   it("needs a bearer token", async () => {
     const res = await POST(new Request("http://localhost/api/v1/push", { method: "POST", body: "{}" }));
     expect(res.status).toBe(401);

@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { NotConfigured } from "@/components/not-configured";
 import { ProfileView } from "@/components/profile-view";
 import { getProfilePage } from "@/lib/data";
+import { safeDecode } from "@/lib/http";
 import { HANDLE_RE, parsePeriod } from "@/lib/periods";
 import { getSponsor, recordImpression } from "@/lib/sponsors-data";
 import { createClient } from "@/lib/supabase/server";
@@ -14,12 +15,13 @@ type Props = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { handle } = await params;
-  return { title: `@${decodeURIComponent(handle).toLowerCase()}` };
+  const decoded = safeDecode((await params).handle);
+  return { title: decoded ? `@${decoded.toLowerCase()}` : "Profile" };
 }
 
 export default async function ProfileRoute({ params, searchParams }: Props) {
-  const handle = decodeURIComponent((await params).handle).toLowerCase();
+  const decoded = safeDecode((await params).handle);
+  const handle = decoded ? decoded.toLowerCase() : "";
   const query = await searchParams;
   if (!HANDLE_RE.test(handle)) notFound();
   // Old links carried an independent ledger length. Canonicalize them so one period owns all totals.
