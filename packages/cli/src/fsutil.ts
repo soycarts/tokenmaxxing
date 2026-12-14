@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -10,16 +11,32 @@ export function readJson<T>(path: string, fallback: T): T {
   }
 }
 
-/** Write atomically (tmp file + rename). */
-export function writeFileAtomic(path: string, data: string): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, data, { mode: 0o600 });
-  renameSync(tmp, path);
+export interface AtomicWriteOptions {
+  mode?: number;
+  dirMode?: number;
 }
 
-export function writeJsonAtomic(path: string, value: unknown, pretty = true): void {
-  writeFileAtomic(path, JSON.stringify(value, null, pretty ? 2 : undefined) + '\n');
+/** Write atomically (tmp file + rename). Files default to 0o600 and new directories to 0o700. */
+export function writeFileAtomic(path: string, data: string, opts?: AtomicWriteOptions): void {
+  const mode = opts?.mode ?? 0o600;
+  mkdirSync(dirname(path), { recursive: true, mode: opts?.dirMode ?? 0o700 });
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, data, { mode, flag: 'wx' });
+    chmodSync(tmp, mode);
+    renameSync(tmp, path);
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* ignore cleanup failure */
+    }
+    throw e;
+  }
+}
+
+export function writeJsonAtomic(path: string, value: unknown, pretty = true, opts?: AtomicWriteOptions): void {
+  writeFileAtomic(path, JSON.stringify(value, null, pretty ? 2 : undefined) + '\n', opts);
 }
 
 export function isDir(p: string): boolean {

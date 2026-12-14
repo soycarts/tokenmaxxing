@@ -1,7 +1,9 @@
-import type { Granularity } from './config.js';
+import {
+  DEFAULT_SITE, GRANULARITY_ADVERB, invalidConfiguredGranularity, isGranularity, loadConfig, saveConfig, siteUrl,
+  type Config, type Granularity,
+} from './config.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
-import { loadConfig, saveConfig, siteUrl, type Config } from './config.js';
 import { loadCursors } from './cursors.js';
 import { cleanRow, loadBuckets, sortRows } from './store.js';
 import type { Bucket } from './types.js';
@@ -12,12 +14,25 @@ import { join } from 'node:path';
 // serverless request open long enough to time out even when the payload is under its size cap.
 export const PUSH_BATCH = 500;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
+const MAX_TRANSIENT_ERRORS = 3;
 
 export function linkCode(): string {
   const bytes = randomBytes(8);
   let s = '';
   for (const b of bytes) s += ALPHABET[b % ALPHABET.length];
   return s;
+}
+
+function retryAfterMs(header: string | null, fallbackMs: number, minWaitMs: number): number {
+  const s = header?.trim();
+  if (!s) return fallbackMs;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const secs = Number(s);
+    if (Number.isFinite(secs)) return Math.min(Math.max(secs * 1000, minWaitMs), 60_000);
+  }
+  const dateMs = Date.parse(s);
+  if (Number.isFinite(dateMs)) return Math.min(Math.max(dateMs - Date.now(), minWaitMs), 60_000);
+  return fallbackMs;
 }
 
 function describeNetError(e: unknown, url: string): string {
@@ -75,24 +90,37 @@ export interface LinkOptions {
   intervalMs?: number;
   timeoutMs?: number;
   log?: (s: string) => void;
+  fetch?: typeof globalThis.fetch;
 }
 
 /** Print the sign-in URL, poll the site until it hands back { token, handle }, store both. */
 export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handle?: string }> {
   const log = opts.log ?? console.log;
+  const fetchFn = opts.fetch ?? globalThis.fetch;
   const site = checkedPushSite(siteUrl(cfg, opts.site));
-  const interval = opts.intervalMs ?? Number(process.env.TOKENMAXXING_POLL_MS ?? 3000);
+  const envPoll = process.env.TOKENMAXXING_POLL_MS;
+  const parsedEnv = envPoll !== undefined && envPoll.trim() !== '' ? Number(envPoll) : NaN;
+  const optInterval = opts.intervalMs !== undefined && Number.isFinite(opts.intervalMs) && opts.intervalMs > 0 ? opts.intervalMs : undefined;
+  const baseInterval = optInterval ?? (Number.isFinite(parsedEnv) && parsedEnv > 0 ? parsedEnv : 3000);
+  const interval = Math.max(10, baseInterval);
   const timeout = opts.timeoutMs ?? 5 * 60 * 1000;
   const code = linkCode();
   log(`Open ${site}/link?code=${code} and sign in`);
-  log(`Waiting for the site to confirm (polling ${site}/api/v1/link/${code} every ${Math.round(interval / 1000)}s, up to ${Math.round(timeout / 60000)} min)…`);
+  log(`Waiting for the site to confirm (polling ${site}/api/v1/link/${code} every ${Math.max(1, Math.round(interval / 1000))}s, up to ${Math.max(1, Math.round(timeout / 60000))} min)…`);
   const deadline = Date.now() + timeout;
   const url = `${site}/api/v1/link/${code}`;
+  let transientErrors = 0;
   while (Date.now() < deadline) {
     let res: Response;
     try {
-      res = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
+      res = await fetchFn(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
     } catch (e) {
+      const err = e as any;
+      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      if (isTimeout && ++transientErrors <= MAX_TRANSIENT_ERRORS && Date.now() + interval < deadline) {
+        await sleep(interval);
+        continue;
+      }
       throw new SiteError(describeNetError(e, url));
     }
     if (res.status === 404) {
@@ -100,6 +128,20 @@ export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handl
         `${site} has no link endpoint yet (GET /api/v1/link/{code} returned 404). The site may not be live; nothing was stored.`,
       );
     }
+    if (res.status === 429) {
+      const wait = retryAfterMs(res.headers.get('retry-after'), Math.min(interval * 2, 15_000), interval);
+      if (Date.now() + wait >= deadline) break;
+      await sleep(wait);
+      continue;
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      if (++transientErrors <= MAX_TRANSIENT_ERRORS && Date.now() + interval < deadline) {
+        await sleep(interval);
+        continue;
+      }
+      throw new SiteError(`${url} returned HTTP ${res.status}.`);
+    }
+    transientErrors = 0;
     if (res.ok && res.status !== 202 && res.status !== 204) {
       let body: any = null;
       try {
@@ -117,6 +159,7 @@ export async function link(cfg: Config, opts: LinkOptions = {}): Promise<{ handl
     } else if (!res.ok) {
       throw new SiteError(`${url} returned HTTP ${res.status}.`);
     }
+    if (Date.now() + interval >= deadline) break;
     await sleep(interval);
   }
   throw new SiteError('Timed out waiting for sign-in (5 min). Run `tokenmaxxing link` again.');
@@ -184,10 +227,12 @@ export interface PushOptions {
   log?: (s: string) => void;
   /** Require the recorded unattended approval throughout the upload. */
   auto?: boolean;
+  fetch?: typeof globalThis.fetch;
 }
 
 export async function push(cfg: Config, opts: PushOptions = {}): Promise<number> {
   const log = opts.log ?? console.log;
+  const fetchFn = opts.fetch ?? globalThis.fetch;
   let site = checkedPushSite(siteUrl(cfg, opts.site));
   if (!cfg.site.token && !opts.dryRun) {
     throw new SiteError('Not linked. Run `tokenmaxxing link` first.');
@@ -205,25 +250,39 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
   if (sourceBackfill && (loadCursors().sourceRevision ?? 0) < sourceBackfill)
     throw new SiteError('A new source root needs a completed sync before upload. Run `tokenmaxxing sync` and retry.');
   const sourceRevision = cfg.sourceRevision ?? 0;
-  const granularity: Granularity = opts.granularity ?? cfg.site.granularity ?? 'hour';
-  if (opts.granularity && opts.granularity !== cfg.site.granularity) {
-    cfg.site.granularity = opts.granularity;
-    saveConfig(cfg);
+  if (!opts.granularity || opts.auto) {
+    const bad = invalidConfiguredGranularity(cfg) ??
+      (cfg.site.granularity !== undefined && !isGranularity(cfg.site.granularity) ? String(cfg.site.granularity) : undefined);
+    if (bad !== undefined) {
+      throw new SiteError(`Invalid site.granularity "${bad}" in config.json. Run \`tokenmaxxing granularity set hour|day|week\` or pass --granularity.`);
+    }
   }
+  const granularity: Granularity = opts.granularity ?? cfg.site.granularity ?? 'hour';
+  let configuredSite: string;
+  try {
+    configuredSite = checkedPushSite(cfg.site.url || DEFAULT_SITE);
+  } catch {
+    configuredSite = (cfg.site.url || DEFAULT_SITE).trim().replace(/\/+$/, '');
+  }
+  const sameSite = site === configuredSite;
   const { rows } = await loadBuckets();
   if (!opts.dryRun && (loadConfig().sourceRevision ?? 0) !== sourceRevision)
     throw new SiteError('Source roots changed during upload planning. Retry after `tokenmaxxing sync`.');
-  // Changing granularity (or --all) replaces everything the site holds for this device.
-  const replace = opts.all || !!cfg.site.replacePending || (cfg.site.lastPushedGranularity ?? 'hour') !== granularity;
+  // Changing granularity (or --all, or pushing to an ad-hoc site) replaces everything the site holds for this device.
+  const replace = Boolean(opts.all || !sameSite || cfg.site.replacePending || (cfg.site.lastPushedGranularity ?? 'hour') !== granularity);
   const plan = planPush(rows.values(), replace || sourceBackfill ? undefined : cfg.site.lastPushedTs, granularity);
   let earliestRejected: string | undefined;
   if (!plan.rows.length) {
+    if (!opts.dryRun && sameSite && opts.granularity && opts.granularity !== cfg.site.granularity) {
+      cfg.site.granularity = opts.granularity;
+      saveConfig(cfg);
+    }
     log('Nothing to push.');
     return 0;
   }
   const url = `${site}/api/v1/push`;
   log(`${opts.dryRun ? 'Would send' : 'Sending'} ${plan.rows.length} bucket row${plan.rows.length === 1 ? '' : 's'} (${plan.from} → ${plan.to}) in ${plan.batches.length} request${plan.batches.length === 1 ? '' : 's'} to POST ${url}`);
-  log(`Granularity: ${granularity}${granularity === 'hour' ? '' : ' (rows are ' + granularity + 'ly totals; the site never sees your hours)'}${replace ? ' — replacing every row the site holds for this device' : ''}.`);
+  log(`Granularity: ${granularity}${granularity === 'hour' ? '' : ' (rows are ' + GRANULARITY_ADVERB[granularity] + ' totals; the site never sees your hours)'}${replace ? ' — replacing every row the site holds for this device' : ''}.`);
   log(`Each request body is exactly: { "v": 1, "deviceId": "${cfg.deviceId}", "granularity": "${granularity}"${replace ? ', "replaceDevice": true (first request only)' : ''}, "rows": [ …up to ${PUSH_BATCH} rows… ] }`);
   log(`Row fields: v, ts, source, model, input, cache_read, cache_write_5m, cache_write_1h, output, reasoning, requests, conversations. No paths, projects or prompts.`);
   log(`First row: ${JSON.stringify(plan.rows[0])}`);
@@ -244,14 +303,14 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     return current;
   };
   checkCurrent();
-  if (replace) { const current = checkCurrent(); current.site.replacePending = true; saveConfig(current); }
+  if (replace && sameSite) { const current = checkCurrent(); current.site.replacePending = true; saveConfig(current); }
   log('(run `tokenmaxxing push --dry-run` to print every row without sending)');
   let sent = 0;
   for (const [bi, batch] of plan.batches.entries()) {
     checkCurrent();
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await fetchFn(url, {
         method: 'POST',
         redirect: 'error',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.site.token}` },
@@ -288,19 +347,22 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
       }
     }
     sent += batch.length - rejected.length;
-    // Never advance the high-water mark past a rejected period, so the next push retries it.
-    const mark = bi === plan.batches.length - 1 ? (plan.maxHourlyTs ?? batch.at(-1)!.ts) : batch.at(-1)!.ts;
-    const current = checkCurrent();
-    current.site.lastPushedTs = earliestRejected && earliestRejected < mark ? earliestRejected : mark;
-    if (bi === plan.batches.length - 1) {
-      current.site.lastPushedGranularity = granularity;
-      if (!earliestRejected && rejected.length === 0) {
-        delete current.site.replacePending;
-        if (sourceBackfill && current.site.pendingSourceBackfillRevision === sourceBackfill)
-          delete current.site.pendingSourceBackfillRevision;
+    if (sameSite) {
+      // Never advance the high-water mark past a rejected period, so the next push retries it.
+      const mark = bi === plan.batches.length - 1 ? (plan.maxHourlyTs ?? batch.at(-1)!.ts) : batch.at(-1)!.ts;
+      const current = checkCurrent();
+      if (opts.granularity) current.site.granularity = opts.granularity;
+      current.site.lastPushedTs = earliestRejected && earliestRejected < mark ? earliestRejected : mark;
+      if (bi === plan.batches.length - 1) {
+        current.site.lastPushedGranularity = granularity;
+        if (!earliestRejected && rejected.length === 0) {
+          delete current.site.replacePending;
+          if (sourceBackfill && current.site.pendingSourceBackfillRevision === sourceBackfill)
+            delete current.site.pendingSourceBackfillRevision;
+        }
       }
+      saveConfig(current);
     }
-    saveConfig(current);
   }
   if (earliestRejected) log(`Some rows were rejected; the next push retries from ${earliestRejected}. Run \`tokenmaxxing push --all\` to resend everything.`);
   log(`Pushed ${sent} rows.`);

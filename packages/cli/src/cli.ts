@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { configExists, loadConfig, saveConfig, type Config } from './config.js';
-import { isGranularity } from './config.js';
+import { fileURLToPath } from 'node:url';
+import {
+  configExists,
+  GRANULARITY_ADVERB,
+  invalidConfiguredGranularity,
+  isGranularity,
+  loadConfig,
+  saveConfig,
+  type Config,
+  type Granularity,
+} from './config.js';
 import { detect, detectionToSources } from './detect.js';
 import { isDir } from './fsutil.js';
 import { doctor } from './doctor.js';
@@ -56,12 +65,32 @@ interface Args {
   flags: Record<string, string | boolean>;
 }
 
-const VALUE_FLAGS = new Set(['since', 'by', 'site', 'qty', 'interval']);
+const VALUE_FLAGS = new Set(['since', 'by', 'site', 'qty', 'interval', 'granularity']);
+
+const COMMAND_FLAGS: Record<string, Set<string>> = {
+  init: new Set(['since', 'by', 'json']),
+  sync: new Set(['quiet']),
+  sources: new Set<string>(),
+  'scheduled-run': new Set(['push']),
+  report: new Set(['since', 'by', 'json']),
+  plan: new Set(['qty']),
+  granularity: new Set<string>(),
+  verify: new Set(['since']),
+  link: new Set(['site']),
+  push: new Set(['site', 'dry-run', 'all', 'granularity']),
+  hook: new Set(['yes']),
+  schedule: new Set(['yes', 'push', 'interval']),
+  doctor: new Set<string>(),
+};
 
 export function parseArgs(argv: string[]): Args {
-  const out: Args = { pos: [], flags: {} };
+  const out: Args = { pos: [], flags: Object.create(null) as Record<string, string | boolean> };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--') {
+      out.pos.push(...argv.slice(i + 1));
+      break;
+    }
     if (a === '-h') out.flags.help = true;
     else if (a === '-v') out.flags.version = true;
     else if (a === '-y') out.flags.yes = true;
@@ -71,10 +100,30 @@ export function parseArgs(argv: string[]): Args {
       if (eq !== -1) out.flags[name] = a.slice(eq + 1);
       else if (VALUE_FLAGS.has(name) && i + 1 < argv.length && !argv[i + 1].startsWith('--')) out.flags[name] = argv[++i];
       else out.flags[name] = true;
+    } else if (/^-[A-Za-z?]/.test(a)) {
+      out.flags[a] = true;
     } else if (!out.cmd) out.cmd = a;
     else out.pos.push(a);
   }
   return out;
+}
+
+function validateFlags(cmd: string, flags: Args['flags']): void {
+  if (!Object.hasOwn(COMMAND_FLAGS, cmd)) return;
+  const allowed = COMMAND_FLAGS[cmd];
+  for (const [k, v] of Object.entries(flags)) {
+    if (k === 'help' || k === 'version') {
+      if (typeof v === 'string') throw new UsageError(`--${k} does not take a value`);
+      continue;
+    }
+    if (k.startsWith('-')) throw new UsageError(`unknown option ${k} for \`${cmd}\``);
+    if (!allowed.has(k)) throw new UsageError(`unknown option --${k} for \`${cmd}\``);
+    if (VALUE_FLAGS.has(k)) {
+      if (v === true || v === '') throw new UsageError(`--${k} requires a value`);
+    } else if (typeof v === 'string') {
+      throw new UsageError(`--${k} does not take a value`);
+    }
+  }
 }
 
 const str = (v: string | boolean | undefined) => (typeof v === 'string' ? v : undefined);
@@ -101,6 +150,8 @@ class UsageError extends Error {}
 
 async function main(argv: string[]): Promise<number> {
   const a = parseArgs(argv);
+  if (typeof a.flags.version === 'string') throw new UsageError('--version does not take a value');
+  if (typeof a.flags.help === 'string') throw new UsageError('--help does not take a value');
   if (a.flags.version || a.cmd === 'version') {
     console.log(VERSION);
     return 0;
@@ -111,6 +162,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const quiet = !!a.flags.quiet;
   const yes = !!a.flags.yes;
+  validateFlags(a.cmd, a.flags);
 
   switch (a.cmd) {
     case 'init': {
@@ -199,14 +251,21 @@ async function main(argv: string[]): Promise<number> {
       return printReport(cfg, a);
     }
     case 'granularity': {
-      const cfg = loadConfig();
       const [sub, val] = a.pos;
       if (sub === 'set') {
         if (!val || !isGranularity(val)) throw new UsageError('granularity must be hour, day or week');
+        const cfg = ensureConfig(true);
         cfg.site.granularity = val;
         saveConfig(cfg);
-        console.log(`Uploads will be ${val}ly totals${val === 'hour' ? '' : '; the site will not see which hours you work'}. The next push replaces this device's rows on the site.`);
+        console.log(`Uploads will be ${GRANULARITY_ADVERB[val]} totals${val === 'hour' ? '' : '; the site will not see which hours you work'}. The next push replaces this device's rows on the site.`);
         return 0;
+      }
+      if (sub !== undefined) throw new UsageError('usage: tokenmaxxing granularity [set hour|day|week]');
+      const cfg = loadConfig();
+      const bad = invalidConfiguredGranularity(cfg);
+      if (bad !== undefined) {
+        console.error(`Invalid site.granularity ${JSON.stringify(bad)} in config. Run \`tokenmaxxing granularity set hour|day|week\`.`);
+        return 1;
       }
       const cur = cfg.site.granularity ?? 'hour';
       console.log(`${cur}  (hour = most detail on your profile · day/week = the site never sees your working hours)\nSet with: tokenmaxxing granularity set hour|day|week`);
@@ -243,9 +302,13 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'push': {
       const cfg = ensureConfig(true);
-      const g = str(a.flags.granularity);
-      if (g !== undefined && !isGranularity(g)) throw new UsageError('--granularity must be hour, day or week');
-      await push(cfg, { site: str(a.flags.site), dryRun: !!a.flags['dry-run'], all: !!a.flags.all, granularity: g });
+      const rawG = a.flags.granularity;
+      let granularity: Granularity | undefined;
+      if (rawG !== undefined) {
+        if (typeof rawG !== 'string' || !isGranularity(rawG)) throw new UsageError('--granularity must be hour, day or week');
+        granularity = rawG;
+      }
+      await push(cfg, { site: str(a.flags.site), dryRun: !!a.flags['dry-run'], all: !!a.flags.all, granularity });
       return 0;
     }
     case 'hook':
@@ -269,8 +332,8 @@ function planSummary(provider: (typeof PROVIDERS)[number], lines: PlanLine[]): s
 }
 
 function planCommand(a: Args): number {
-  const cfg = loadConfig();
   const [sub, provider, ...rest] = a.pos;
+  const cfg = sub === 'list' || sub === undefined ? loadConfig() : ensureConfig(true);
   if (sub === 'list' || sub === undefined) {
     const rows: string[][] = [];
     for (const p of PROVIDERS) {
@@ -331,16 +394,27 @@ function ensureConfig(quiet: boolean): Config {
   return cfg;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (e) => {
-    if (process.argv[2] === 'scheduled-run') {
-      try { recordScheduleRun('failed', process.argv.includes('--push') ? 'sync + upload' : 'local sync'); } catch { /* preserve the original failure */ }
-    }
-    if (e instanceof SiteError || e instanceof UsageError) console.error(`tokenmaxxing: ${process.argv[2] === 'scheduled-run' ? `[${new Date().toISOString()}] ` : ''}${e.message}`);
-    else console.error(e?.stack ?? String(e));
-    process.exitCode = 1;
-  },
-);
+function isEntryPoint(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (e) => {
+      if (process.argv[2] === 'scheduled-run') {
+        try { recordScheduleRun('failed', process.argv.includes('--push') ? 'sync + upload' : 'local sync'); } catch { /* preserve the original failure */ }
+      }
+      if (e instanceof SiteError || e instanceof UsageError) console.error(`tokenmaxxing: ${process.argv[2] === 'scheduled-run' ? `[${new Date().toISOString()}] ` : ''}${e.message}`);
+      else console.error(e?.stack ?? String(e));
+      process.exitCode = 1;
+    },
+  );
+}

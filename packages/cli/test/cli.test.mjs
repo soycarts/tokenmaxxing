@@ -324,3 +324,66 @@ test('unknown command exits 1 with help', async () => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /Unknown command: frobnicate/);
 });
+
+test('unknown flags, empty values, boolean values, and unknown short options fail cleanly', async () => {
+  const home = fakeHome();
+  await runCli(['init'], ENV(home));
+  const typo = await runCli(['push', '--dryrun'], ENV(home));
+  assert.equal(typo.code, 1);
+  assert.match(typo.stderr, /unknown option --dryrun/);
+  const missingVal = await runCli(['push', '--granularity'], ENV(home));
+  assert.equal(missingVal.code, 1);
+  assert.match(missingVal.stderr, /--granularity requires a value/);
+  const emptyVal = await runCli(['push', '--site='], ENV(home));
+  assert.equal(emptyVal.code, 1);
+  assert.match(emptyVal.stderr, /--site requires a value/);
+  const boolVal = await runCli(['push', '--dry-run=false'], ENV(home));
+  assert.equal(boolVal.code, 1);
+  assert.match(boolVal.stderr, /--dry-run does not take a value/);
+  const shortOpt = await runCli(['push', '-g', 'day'], ENV(home));
+  assert.equal(shortOpt.code, 1);
+  assert.match(shortOpt.stderr, /unknown option -g/);
+  const protoCmd = await runCli(['toString', '--foo'], ENV(home));
+  assert.equal(protoCmd.code, 1);
+  assert.match(protoCmd.stderr, /Unknown command: toString/);
+  const protoFlag = await runCli(['push', '--__proto__'], ENV(home));
+  assert.equal(protoFlag.code, 1);
+  assert.match(protoFlag.stderr, /unknown option --__proto__/);
+  const helpVal = await runCli(['push', '--help=foo'], ENV(home));
+  assert.equal(helpVal.code, 1);
+  assert.match(helpVal.stderr, /--help does not take a value/);
+  const verVal = await runCli(['--version=1'], ENV(home));
+  assert.equal(verVal.code, 1);
+  assert.match(verVal.stderr, /--version does not take a value/);
+});
+
+test('push --granularity day --dry-run folds daily rows without mutating config', async () => {
+  const home = fakeHome();
+  await runCli(['init'], ENV(home));
+  const r = await runCli(['push', '--granularity', 'day', '--dry-run'], ENV(home));
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Granularity: day \(rows are daily totals/);
+  assert.doesNotMatch(r.stdout, /dayly/);
+  assert.match(r.stdout, /"granularity":"day"/);
+  assert.equal(cfgOf(home).site.granularity, undefined);
+});
+
+test('granularity and plan commands before init preserve detected sources', async () => {
+  const home = fakeHome();
+  const g = await runCli(['granularity', 'set', 'day'], ENV(home));
+  assert.equal(g.code, 0, g.stderr);
+  assert.match(g.stdout, /Uploads will be daily totals/);
+  assert.equal(cfgOf(home).sources.claude.enabled, true);
+
+  const badG = await runCli(['granularity', 'day'], ENV(home));
+  assert.equal(badG.code, 1);
+  assert.match(badG.stderr, /usage: tokenmaxxing granularity/);
+
+  const home2 = fakeHome();
+  const p = await runCli(['plan', 'set', 'claude', 'max-20x'], ENV(home2));
+  assert.equal(p.code, 0, p.stderr);
+  assert.equal(cfgOf(home2).sources.claude.enabled, true);
+  const s = await runCli(['sync'], ENV(home2));
+  assert.equal(s.code, 0, s.stderr);
+  assert.match(s.stdout, /claude/);
+});

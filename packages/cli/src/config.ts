@@ -11,6 +11,11 @@ export type Granularity = (typeof GRANULARITIES)[number];
 export function isGranularity(s: string): s is Granularity {
   return (GRANULARITIES as readonly string[]).includes(s);
 }
+export const GRANULARITY_ADVERB: Record<Granularity, string> = {
+  hour: 'hourly',
+  day: 'daily',
+  week: 'weekly',
+};
 
 export interface SourceConfig {
   enabled: boolean;
@@ -62,23 +67,54 @@ export function configExists(): boolean {
   return isFile(files.config());
 }
 
+const invalidGranularities = new WeakMap<Config, string>();
+
+export function invalidConfiguredGranularity(cfg: Config): string | undefined {
+  return invalidGranularities.get(cfg);
+}
+
 export function loadConfig(): Config {
   const base = defaultConfig();
   const raw = readJson<Partial<Config> | null>(files.config(), null);
-  if (!raw) return base;
-  return {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const rawSite: Partial<Config['site']> =
+    raw.site && typeof raw.site === 'object' && !Array.isArray(raw.site) ? raw.site : {};
+  const hasRawGranularity = rawSite.granularity !== undefined && rawSite.granularity !== null;
+  const validGranularity = typeof rawSite.granularity === 'string' && isGranularity(rawSite.granularity);
+  const site: Config['site'] = {
+    ...base.site,
+    ...rawSite,
+    url: typeof rawSite.url === 'string' && rawSite.url ? rawSite.url : base.site.url,
+    granularity: validGranularity ? (rawSite.granularity as Granularity) : undefined,
+    lastPushedGranularity:
+      typeof rawSite.lastPushedGranularity === 'string' && isGranularity(rawSite.lastPushedGranularity)
+        ? rawSite.lastPushedGranularity
+        : undefined,
+  };
+  const rawSources: Partial<Config['sources']> =
+    raw.sources && typeof raw.sources === 'object' && !Array.isArray(raw.sources) ? raw.sources : {};
+  const cfg: Config = {
     ...base,
     ...raw,
     version: 1,
     deviceId: typeof raw.deviceId === 'string' && raw.deviceId ? raw.deviceId : base.deviceId,
-    sources: { ...base.sources, ...(raw.sources ?? {}) },
+    sources: { ...base.sources, ...rawSources },
     plans: normalizePlans(raw.plans),
-    site: { ...base.site, ...(raw.site ?? {}) },
+    site,
   };
+  if (hasRawGranularity && !validGranularity) {
+    invalidGranularities.set(cfg, String(rawSite.granularity));
+  }
+  return cfg;
 }
 
 export function saveConfig(cfg: Config): void {
-  writeJsonAtomic(files.config(), cfg);
+  if (cfg.site.granularity !== undefined && isGranularity(cfg.site.granularity)) {
+    invalidGranularities.delete(cfg);
+  }
+  const bad = cfg.site.granularity === undefined ? invalidGranularities.get(cfg) : undefined;
+  const out = bad !== undefined ? { ...cfg, site: { ...cfg.site, granularity: bad } } : cfg;
+  writeJsonAtomic(files.config(), out, true, { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Site URL precedence: --site flag > TOKENMAXXING_SITE env > config.site.url > default. */

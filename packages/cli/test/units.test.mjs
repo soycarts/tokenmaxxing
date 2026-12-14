@@ -155,7 +155,10 @@ test('report lists a model listed at $0 upstream as unpriced with that note', as
 });
 
 // --- push granularity ---
-import { periodStart, foldRows } from '../dist/site.js';
+import { statSync } from 'node:fs';
+import { periodStart, foldRows, checkedPushSite, link, push, SiteError } from '../dist/site.js';
+import { parseArgs } from '../dist/cli.js';
+import { defaultConfig, loadConfig, saveConfig } from '../dist/config.js';
 
 test('periodStart aligns to hour, UTC day, and Monday-start week', () => {
   const ts = '2026-09-23T13:00:00Z'; // a Wednesday
@@ -195,4 +198,216 @@ test('planPush with day granularity resends the whole current day and reports th
   assert.equal(plan.granularity, 'day');
   assert.deepEqual(plan.rows.map((r) => [r.ts, r.input]), [['2026-09-23T00:00:00Z', 2], ['2026-09-24T00:00:00Z', 1]]);
   assert.equal(plan.maxHourlyTs, '2026-09-24T02:00:00Z');
+});
+
+test('parseArgs accepts space-separated --granularity and -- end-of-flags', () => {
+  const a = parseArgs(['push', '--granularity', 'day', '--dry-run']);
+  assert.equal(a.cmd, 'push');
+  assert.equal(a.flags.granularity, 'day');
+  assert.equal(a.flags['dry-run'], true);
+  assert.deepEqual(a.pos, []);
+  const b = parseArgs(['plan', 'add', '--', '--not-a-flag']);
+  assert.deepEqual(b.pos, ['add', '--not-a-flag']);
+});
+
+test('checkedPushSite normalizes valid URLs and rejects invalid ones', () => {
+  assert.equal(checkedPushSite('https://tokenmaxxing.fyi/'), 'https://tokenmaxxing.fyi');
+  assert.equal(checkedPushSite('  https://TOKENMAXXING.FYI:443/  '), 'https://tokenmaxxing.fyi');
+  assert.equal(checkedPushSite('http://127.0.0.1:3020/'), 'http://127.0.0.1:3020');
+  assert.equal(checkedPushSite('http://localhost:3020'), 'http://localhost:3020');
+  assert.equal(checkedPushSite('http://[::1]:3020'), 'http://[::1]:3020');
+  assert.throws(() => checkedPushSite('http://tokenmaxxing.fyi'), SiteError);
+  assert.throws(() => checkedPushSite('ftp://tokenmaxxing.fyi'), SiteError);
+  assert.throws(() => checkedPushSite('https://user:pass@tokenmaxxing.fyi'), SiteError);
+  assert.throws(() => checkedPushSite('https://tokenmaxxing.fyi?a=1'), SiteError);
+  assert.throws(() => checkedPushSite('https://tokenmaxxing.fyi#frag'), SiteError);
+  assert.throws(() => checkedPushSite('not-a-url'), SiteError);
+});
+
+test('link retries 202, 204, 429 Retry-After and transient 503, then saves config with 0o600', async () => {
+  const prevHome = process.env.TOKENMAXXING_HOME;
+  const prevSite = process.env.TOKENMAXXING_SITE;
+  const prevPoll = process.env.TOKENMAXXING_POLL_MS;
+  const dir = tmp();
+  process.env.TOKENMAXXING_HOME = dir;
+  delete process.env.TOKENMAXXING_SITE;
+  delete process.env.TOKENMAXXING_POLL_MS;
+  try {
+    const cfg = defaultConfig();
+    const responses = [
+      new Response(null, { status: 202 }),
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 429, headers: { 'retry-after': '0' } }),
+      new Response(null, { status: 503 }),
+      new Response(JSON.stringify({ pending: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      new Response(JSON.stringify({ token: 'tmx_test', handle: 'demo' }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    ];
+    let calls = 0;
+    const logs = [];
+    const res = await link(cfg, {
+      site: 'https://example.test',
+      intervalMs: 10,
+      timeoutMs: 10_000,
+      log: (s) => logs.push(s),
+      fetch: async () => responses[calls++] ?? new Response(null, { status: 500 }),
+    });
+    assert.equal(calls, 6);
+    assert.equal(res.handle, 'demo');
+    assert.equal(loadConfig().site.token, 'tmx_test');
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(join(dir, 'config.json')).mode & 0o777, 0o600);
+    }
+
+    // Exhausting transient 503s throws SiteError
+    let errCalls = 0;
+    await assert.rejects(
+      () =>
+        link(defaultConfig(), {
+          site: 'https://example.test',
+          intervalMs: 10,
+          timeoutMs: 10_000,
+          log: () => {},
+          fetch: async () => {
+            errCalls++;
+            return new Response(null, { status: 503 });
+          },
+        }),
+      /HTTP 503/,
+    );
+    assert.equal(errCalls, 4);
+  } finally {
+    if (prevHome === undefined) delete process.env.TOKENMAXXING_HOME;
+    else process.env.TOKENMAXXING_HOME = prevHome;
+    if (prevSite === undefined) delete process.env.TOKENMAXXING_SITE;
+    else process.env.TOKENMAXXING_SITE = prevSite;
+    if (prevPoll === undefined) delete process.env.TOKENMAXXING_POLL_MS;
+    else process.env.TOKENMAXXING_POLL_MS = prevPoll;
+  }
+});
+
+test('push handles dry-run without mutating config, partial rejections, ad-hoc sites, and invalid config granularity', async () => {
+  const prevHome = process.env.TOKENMAXXING_HOME;
+  const prevSite = process.env.TOKENMAXXING_SITE;
+  const dir = tmp();
+  process.env.TOKENMAXXING_HOME = dir;
+  delete process.env.TOKENMAXXING_SITE;
+  try {
+    const cfg = defaultConfig();
+    cfg.site = { url: 'https://example.test', token: 'tmx_tok', handle: 'demo', granularity: 'hour' };
+    saveConfig(cfg);
+    appendBuckets(
+      [
+        { ...emptyBucket('2026-09-22T01:00:00Z', 'claude', 'm1'), input: 10 },
+        { ...emptyBucket('2026-09-22T05:00:00Z', 'claude', 'm1'), input: 20 },
+        { ...emptyBucket('2026-09-23T02:00:00Z', 'claude', 'm1'), input: 30 },
+      ],
+      join(dir, 'buckets.jsonl'),
+    );
+
+    const dryLogs = [];
+    await push(loadConfig(), {
+      granularity: 'day',
+      dryRun: true,
+      log: (s) => dryLogs.push(s),
+      fetch: async () => {
+        throw new Error('should not fetch in dryRun');
+      },
+    });
+    assert.equal(loadConfig().site.granularity, 'hour', 'dry-run must not mutate config');
+    assert.ok(dryLogs.some((l) => l.includes('daily totals')), 'should say daily, not dayly');
+    assert.ok(dryLogs.some((l) => l.includes('"granularity":"day"') && l.includes('"replaceDevice":true')));
+
+    // 401 failure must not persist granularity
+    await assert.rejects(
+      () => push(loadConfig(), { granularity: 'day', log: () => {}, fetch: async () => new Response(null, { status: 401 }) }),
+      /rejected the token/,
+    );
+    assert.equal(loadConfig().site.granularity, 'hour');
+
+    // Partial rejection pins lastPushedTs at earliestRejected and saves granularity
+    const sentBodies = [];
+    const pushed = await push(loadConfig(), {
+      granularity: 'day',
+      log: () => {},
+      fetch: async (_u, init) => {
+        sentBodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ accepted: 1, rejected: [{ index: 0, reason: 'bad' }], replaced: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    assert.equal(pushed, 1);
+    assert.equal(sentBodies[0].granularity, 'day');
+    assert.equal(sentBodies[0].replaceDevice, true);
+    assert.equal(sentBodies[0].rows.length, 2);
+    assert.equal(loadConfig().site.granularity, 'day');
+    assert.equal(loadConfig().site.lastPushedGranularity, 'day');
+    assert.equal(loadConfig().site.lastPushedTs, '2026-09-22T00:00:00Z');
+
+    // Ad-hoc TOKENMAXXING_SITE sends replaceDevice and does not overwrite primary config state
+    process.env.TOKENMAXXING_SITE = 'https://staging.example.test';
+    const stagingBodies = [];
+    await push(loadConfig(), {
+      granularity: 'week',
+      log: () => {},
+      fetch: async (_u, init) => {
+        stagingBodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ accepted: 1, rejected: [], replaced: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    delete process.env.TOKENMAXXING_SITE;
+    assert.equal(stagingBodies[0].replaceDevice, true);
+    assert.equal(loadConfig().site.granularity, 'day');
+    assert.equal(loadConfig().site.lastPushedGranularity, 'day');
+    assert.equal(loadConfig().site.lastPushedTs, '2026-09-22T00:00:00Z');
+
+    // Same site with different case/default port is treated as sameSite: it updates this site's
+    // push state. The earlier replacement had a rejected row, so it is still pending and resent whole.
+    assert.equal(loadConfig().site.replacePending, true);
+    const normBodies = [];
+    await push(loadConfig(), {
+      site: 'https://EXAMPLE.TEST:443/',
+      log: () => {},
+      fetch: async (_u, init) => {
+        normBodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ accepted: 2, rejected: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    assert.equal(normBodies[0].replaceDevice, true);
+    assert.equal(loadConfig().site.replacePending, undefined);
+    assert.equal(loadConfig().site.lastPushedTs, '2026-09-23T02:00:00Z');
+
+    // Invalid configured site.granularity survives unrelated saveConfig() and still fails closed
+    const rawCfg = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+    rawCfg.site.granularity = 'daily';
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(rawCfg, null, 2));
+    const loadedInvalid = loadConfig();
+    saveConfig(loadedInvalid);
+    await assert.rejects(
+      () => push(loadConfig(), { log: () => {}, fetch: async () => new Response('{}', { status: 200 }) }),
+      /Invalid site\.granularity/,
+    );
+    // A scheduled upload passes its approved granularity, and still fails closed
+    await assert.rejects(
+      () => push(loadConfig(), { granularity: 'hour', auto: true, log: () => {}, fetch: async () => new Response('{}', { status: 200 }) }),
+      /Invalid site\.granularity/,
+    );
+    // Explicitly setting a valid granularity clears the invalid state
+    const fixed = loadConfig();
+    fixed.site.granularity = 'day';
+    saveConfig(fixed);
+    assert.equal(loadConfig().site.granularity, 'day');
+  } finally {
+    if (prevHome === undefined) delete process.env.TOKENMAXXING_HOME;
+    else process.env.TOKENMAXXING_HOME = prevHome;
+    if (prevSite === undefined) delete process.env.TOKENMAXXING_SITE;
+    else process.env.TOKENMAXXING_SITE = prevSite;
+  }
 });
