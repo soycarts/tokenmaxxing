@@ -43,6 +43,9 @@ describe("agent docs", () => {
     }
     expect(md).toContain('"replaceDevice": true');
     expect(md).toContain('"granularity": "day"');
+    expect(md).toContain('"roi": 15.14');
+    expect(md).toContain('"replaced": true');
+    expect(md).toContain("$20/month");
     expect(md).toContain(`${BASE}/card/carter.svg?size=sm&theme=auto`);
     // every ```json block parses
     for (const m of md.matchAll(/```json\n([\s\S]*?)\n```/g)) expect(() => JSON.parse(m[1])).not.toThrow();
@@ -106,5 +109,36 @@ describe("agent docs", () => {
 
   it("escapes table cells", () => {
     expect(cell("a|b\nc")).toBe("a\\|b c");
+  });
+
+  it("escapes brackets in sponsor names, right-aligns Input, and notes unpriced tokens", () => {
+    const lb = leaderboardMarkdown({
+      base: BASE,
+      period: "week",
+      metric: "value",
+      rows: [],
+      configured: true,
+      sponsor: { id: "2", slug: "b", name: "Acme [Labs] | Co", tagline: "", url: "https://acme.example", logo_url: null },
+    });
+    expect(lb).toContain("> Sponsored: [Acme \\[Labs\\] \\| Co](https://acme.example) (not a ranked entry)");
+
+    const p = {
+      handle: "alice",
+      period: "month",
+      public: true,
+      api_equiv_usd: 100,
+      plan_period_usd: 20,
+      tokens_total: 10e6,
+      output_tokens: 1e6,
+      cache_read_ratio: 0.5,
+      unpriced_tokens: 2_500_000,
+      sources: ["claude"],
+      granularity: "hour",
+      models: [{ source: "claude", model: "unknown-model", input: 2_500_000, cache_read: 0, cache_write: 0, output: 0, tokens: 2_500_000, usd: 0, priced: false }],
+      daily: [{ day: "2026-09-22", usd: 1, tokens: 1 }],
+    } as unknown as ProfilePage;
+    const md = profileMarkdown(p, BASE);
+    expect(md).toContain("| --- | --- | ---: | ---: | ---: | ---: | ---: |");
+    expect(md).toContain("2.5M tokens came from models without a price in the table yet");
   });
 });

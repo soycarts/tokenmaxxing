@@ -21,8 +21,11 @@ export function cell(v: unknown): string {
   return String(v ?? "").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 }
 
+/** Escapes markdown link labels so brackets and pipes never break `[label](url)`. */
+const mdLabel = (v: unknown) => cell(v).replace(/([\[\]])/g, "\\$1");
+
 function table(head: string[], rows: unknown[][]): string {
-  return [`| ${head.join(" | ")} |`, `| ${head.map((h, i) => (i === 0 ? "---" : /^(#|Value|Tokens|ROI|Output|Cache|Multiple|At API)/.test(h) ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.map(cell).join(" | ")} |`)].join("\n");
+  return [`| ${head.join(" | ")} |`, `| ${head.map((h, i) => (i === 0 ? "---" : /^(#|Value|Tokens|ROI|Input|Output|Cache|Multiple|At API)/.test(h) ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.map(cell).join(" | ")} |`)].join("\n");
 }
 
 const fence = (s: string, lang = "") => `\`\`\`${lang}\n${s}\n\`\`\``;
@@ -178,6 +181,7 @@ export function apiMarkdown(base: string): string {
     period_days: 30,
     plan_period_usd: 295.69,
     api_equiv_usd: 4476.25,
+    roi: 15.14,
     tokens_total: 380000000,
     output_tokens: 4200000,
     cache_read_ratio: 0.93,
@@ -220,7 +224,7 @@ Top 100 public profiles for a board.
 | Param | Values | Default |
 | --- | --- | --- |
 | \`period\` | \`week\` \\| \`month\` \\| \`all\` | \`week\` |
-| \`metric\` | \`value\` (API-equivalent USD) \\| \`roi\` (value / plan cost for the period, users with a plan) \\| \`efficiency\` (output tokens per USD, from $5) \\| \`volume\` (tokens) | \`value\` |
+| \`metric\` | \`value\` (API-equivalent USD) \\| \`roi\` (value / plan cost for the period, users with plans totalling at least $20/month) \\| \`efficiency\` (output tokens per USD, from $5) \\| \`volume\` (tokens) | \`value\` |
 
 ${j(lb)}
 
@@ -284,7 +288,7 @@ Polled by \`tokenmaxxing link\`. \`202 { "error": "pending" }\` until the user c
 
 ${j(push)}
 
-Response: \`200 { "accepted": 1, "rejected": [{ "index": 3, "reason": "ts: must be 00:00 UTC for granularity day" }] }\`. A malformed envelope is a 400; a bad token is a 401.
+Response: \`200 { "accepted": 1, "rejected": [{ "index": 3, "reason": "ts: must be 00:00 UTC for granularity day" }] }\` (plus \`"replaced": true\` when \`replaceDevice: true\` was applied). A malformed envelope is a 400; a bad token is a 401.
 `;
 }
 
@@ -301,7 +305,7 @@ export function leaderboardMarkdown(o: {
   const title = `# tokenmaxxing leaderboard: ${METRIC_HEAD[o.metric]}, ${PERIOD_LABEL[o.period].toLowerCase()}`;
   const other = (["value", "roi", "efficiency", "volume"] as Metric[]).map((m) => `[${m}](${o.base}/leaderboard?metric=${m}&period=${o.period}&format=md)`).join(" · ");
   const lines = [title, "", `Public profiles only, at API list prices. Boards: ${other}. JSON: ${o.base}/api/v1/leaderboard?metric=${o.metric}&period=${o.period}`, ""];
-  if (o.sponsor) lines.push(`> Sponsored: [${cell(o.sponsor.name)}](${o.sponsor.url})${o.sponsor.tagline ? ` — ${cell(o.sponsor.tagline)}` : ""} (not a ranked entry)`, "");
+  if (o.sponsor) lines.push(`> Sponsored: [${mdLabel(o.sponsor.name)}](${o.sponsor.url})${o.sponsor.tagline ? ` — ${cell(o.sponsor.tagline)}` : ""} (not a ranked entry)`, "");
   if (!o.configured) {
     lines.push("The database is not connected yet, so the board is empty.");
     return lines.join("\n") + "\n";
@@ -351,6 +355,9 @@ export function profileMarkdown(p: ProfilePage, base: string): string {
     table(["Day", "At API rates"], p.daily.map((d) => [d.day, formatUsd(d.usd, { cents: true })])),
     "",
   ];
+  if (p.unpriced_tokens > 0) {
+    lines.push(`${formatTokens(p.unpriced_tokens)} tokens came from models without a price in the table yet, so they are excluded from the dollar total.`, "");
+  }
   if (p.granularity === "day" || p.granularity === "week") {
     lines.push(`Uploads are ${p.granularity === "day" ? "daily" : "weekly"} totals.`, "");
   }

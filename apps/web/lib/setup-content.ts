@@ -2,7 +2,7 @@
 
 export const UPLOADED: [field: string, example: string, what: string][] = [
   ["ts", "2026-09-22T13:00:00Z", "The start of the period: the hour, rounded down, or 00:00 UTC for daily and Monday 00:00 UTC for weekly totals. Nothing finer."],
-  ["source", "claude", "Which tool: claude, codex, gemini or cursor."],
+  ["source", "claude", "Which tool: claude, codex or gemini (the API schema also reserves cursor)."],
   ["model", "claude-opus-5-5", "The model id the tool logged."],
   ["input, output", "2912, 217904", "Token counts for that period and model."],
   ["cache_read, cache_write_5m, cache_write_1h", "317502113, 8902114, 0", "Cache token counts, priced separately."],

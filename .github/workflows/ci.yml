@@ -25,6 +25,38 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: npm run lint --workspace apps/web
+
+  schema-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: tokenmaxxing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tokenmaxxing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Apply schema twice, seed prices, and run schema.test.sql
+        env:
+          DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5432/tokenmaxxing
+        run: |
+          set -euo pipefail
+          command -v psql >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/supabase/test/stub-supabase.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/supabase/schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/supabase/schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/supabase/seed_prices.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/supabase/schema.test.sql
 
   # Non-blocking: warns when upstream LiteLLM/models.dev prices differ from the bundled snapshots or the
   # seed SQL is stale. The daily pricing workflow (pricing.yml) is what actually refreshes them.
