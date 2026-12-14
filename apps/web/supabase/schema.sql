@@ -376,6 +376,20 @@ create policy "model prices readable" on public.model_prices
 
 revoke insert, update, delete on public.model_prices from anon, authenticated;
 
+-- Remove obsolete pseudo-alias rows left by older model_key() rules before global./us-gov. stripping.
+delete from public.model_prices where model in (
+  'global.amazon.nova-2-lite',
+  'global.anthropic.claude-haiku-4-5',
+  'global.anthropic.claude-opus-4-5',
+  'global.anthropic.claude-opus-4-6',
+  'global.anthropic.claude-sonnet-4',
+  'global.anthropic.claude-sonnet-4-5',
+  'global.openai.gpt-5-6-luna',
+  'global.openai.gpt-5-6-sol',
+  'global.openai.gpt-5-6-terra',
+  'us-gov.anthropic.claude-sonnet-4-5'
+);
+
 -- ------------------------------------------------------------------------------ sponsors
 -- Sponsored placements (v0.2, scaffold only: no billing, rows are added by hand in SQL).
 -- Anyone may read a sponsor while it is active and inside its window; nobody writes through

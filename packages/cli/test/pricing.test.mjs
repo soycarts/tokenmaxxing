@@ -154,35 +154,54 @@ test('canonical alias resolution prefers global over regional Bedrock surcharge 
   withTables({
     overrides: {
       'gpt-pin': { unpriced: 'no list price' },
+      'GPT-CasePin': { unpriced: 'case pin' },
+      'gpt-5-1': { unpriced: 'pinned version' },
       'bedrock/custom-ov-20260101': { input: 9, output: 18 },
+      'ov-canon-5-1': { input: 99, output: 199 },
     },
     litellm: {
       'us.openai.gpt-daybreak-blue-6-sol': { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+      'in.openai.gpt-daybreak-blue-6-sol': { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
       'global.openai.gpt-daybreak-blue-6-sol': { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5 },
-      'gemini/gemini-tier-test': { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
+      'bedrock/us.anthropic.claude-reg-test': { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+      'bedrock/mantle/anthropic.claude-reg-test': { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+      'global.anthropic.claude-reg-test-20260101-v1:0': { input_cost_per_token: 5e-6, output_cost_per_token: 2.5e-5 },
+      'gemini/gemini-tier-3.1': { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
       'gpt-pin': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+      'gpt-pin-20260101': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+      'gpt-casepin': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+      'gpt-5.1': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+      'ov-canon-5.1': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
     },
     modelsdev: {
       google: {
         models: {
-          'gemini-tier-test-20260101': { cost: { input: 99, output: 99 } },
+          'gemini-tier-3.1': { cost: { input: 99, output: 99 } },
           'md-only-20260101': { cost: { input: 4, output: 12 } },
         },
       },
     },
   }, () => {
-    // global.openai.* beats shorter regional us.openai.* (+10%)
+    // global.openai.* beats shorter regional us.openai.* and in.openai.* (+10%)
     assert.equal(resolve('gpt-daybreak-blue-6-sol').input, 2e-6);
-    // overrides canonical alias wins
+    // global.anthropic.* beats shorter regional bedrock/us.* and bedrock/mantle/*
+    assert.equal(resolve('claude-reg-test').input, 5e-6);
+    // overrides canonical alias wins, including on fuzzy dot/dated variants
     assert.equal(resolve('custom-ov').input, 9e-6);
-    // LiteLLM canonical alias beats models.dev
-    assert.equal(resolve('gemini-tier-test').input, 3e-6);
+    assert.equal(resolve('ov-canon-5.1-20260101').input, 9.9e-5);
+    // LiteLLM canonical alias beats models.dev on fuzzy dot/dated lookups too
+    assert.equal(resolve('gemini-tier-3-1').input, 3e-6);
+    assert.equal(resolve('gemini-tier-3.1-20260101').input, 3e-6);
     // models.dev canonical alias works when absent from LiteLLM
     assert.equal(resolve('md-only').input, 4e-6);
-    // unpriced pin stops fuzzy matches on case/date/prefix variants
+    // unpriced pins stop fuzzy matches on case/date/dot variants and non-canonical pin keys
     assert.equal(resolve('GPT-Pin'), null);
-    assert.equal(resolve('gpt-pin-20260101'), null);
+    assert.equal(resolve('GPT-Pin-20260101'), null);
+    assert.equal(resolve('gpt-casepin'), null);
+    assert.equal(resolve('gpt-5.1-20260101'), null);
     assert.equal(unpricedNote('GPT-Pin'), 'no list price');
+    assert.equal(unpricedNote('gpt-casepin'), 'case pin');
+    assert.equal(unpricedNote('gpt-5.1-20260101'), 'pinned version');
   });
 });
 

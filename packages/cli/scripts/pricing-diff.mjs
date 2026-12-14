@@ -120,7 +120,8 @@ function fromOverride(e) {
   };
 }
 
-const REGIONAL_BEDROCK = /^(?:us-gov|(?:us|eu|ap|apac|au|jp|ca|sa|me|af|il))\.(?:anthropic|openai|google|meta|amazon)\./i;
+const REGIONAL_BEDROCK =
+  /^(?:bedrock\/(?:(?:us-gov|[a-z]{2})-[a-z]+-\d+\/|mantle\/)|(?:.*\/)?(?!global\.)(?:us-gov|[a-z]{2,4})\.(?:anthropic|openai|google|meta|amazon)\.)/i;
 const SOURCE_TIER = { override: 0, litellm: 1, 'models.dev': 2 };
 
 /** Same as the CLI's canon(): normalised id with version dots as dashes. */

@@ -21,7 +21,7 @@
  * model is priced by any other entry that has a real price, and otherwise gets no row (any stale row is
  * deleted) and the site counts its tokens as unpriced_tokens. An override with a real price still wins.
  */
-import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,7 +30,8 @@ const pricingDir = resolve(here, "../../../packages/cli/src/pricing");
 const outFile = resolve(here, "../supabase/seed_prices.sql");
 const FALLBACK_SNAPSHOT_DATE = "2026-09-22";
 
-const REGIONAL_BEDROCK = /^(?:us-gov|(?:us|eu|ap|apac|au|jp|ca|sa|me|af|il))\.(?:anthropic|openai|google|meta|amazon)\./i;
+const REGIONAL_BEDROCK =
+  /^(?:bedrock\/(?:(?:us-gov|[a-z]{2})-[a-z]+-\d+\/|mantle\/)|(?:.*\/)?(?!global\.)(?:us-gov|[a-z]{2,4})\.(?:anthropic|openai|google|meta|amazon)\.)/i;
 
 const byAliasPriority = (a, b) => {
   const ra = REGIONAL_BEDROCK.test(a) ? 1 : 0;
@@ -225,7 +226,7 @@ export function generate() {
   return toSql(table, snapshotDate(), pinnedUnpriced(overrides), zeroListed(sources, table));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const sql = generate();
   if (process.argv.includes("--check")) {
     const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : "";

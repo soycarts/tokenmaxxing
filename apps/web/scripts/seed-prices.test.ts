@@ -132,9 +132,17 @@ describe("seed-prices", () => {
 
   it("prefers global over regional Bedrock variants and preserves overrides > LiteLLM > models.dev on aliases", () => {
     const t = buildPriceTable({
+      overrides: {
+        "bedrock/custom-ov-20260101": { input: 9, output: 18 },
+      },
       litellm: {
+        "custom-ov": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
         "us.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+        "in.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
         "global.openai.gpt-daybreak-blue-6-sol": { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5 },
+        "bedrock/us.anthropic.claude-reg-test": { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+        "bedrock/mantle/anthropic.claude-reg-test": { input_cost_per_token: 5.5e-6, output_cost_per_token: 2.75e-5 },
+        "global.anthropic.claude-reg-test-20260101-v1:0": { input_cost_per_token: 5e-6, output_cost_per_token: 2.5e-5 },
         "gemini/gemini-tier-test": { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
       },
       modelsdev: {
@@ -142,7 +150,14 @@ describe("seed-prices", () => {
       },
     });
     expect(t.get("gpt-daybreak-blue-6-sol")).toMatchObject({ input: 2e-6, output: 1e-5 });
+    expect(t.get("claude-reg-test")).toMatchObject({ input: 5e-6, output: 2.5e-5 });
     expect(t.get("gemini-tier-test")).toMatchObject({ input: 3e-6, output: 6e-6 });
+    expect(t.get("custom-ov")).toMatchObject({ input: 1e-6, output: 2e-6 }); // exact key wins over alias
+    const t2 = buildPriceTable({
+      overrides: { "bedrock/custom-ov-20260101": { input: 9, output: 18 } },
+      litellm: { "openai/custom-ov": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 } },
+    });
+    expect(t2.get("custom-ov")).toMatchObject({ input: 9e-6, output: 1.8e-5 }); // override alias beats LiteLLM alias
   });
 
   it("emits valid SQL even when the table is empty", () => {

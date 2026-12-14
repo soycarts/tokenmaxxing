@@ -102,8 +102,9 @@ function modelsdevExact(id: string): Rates | null {
 }
 
 const BEDROCK_PREFIX = /^(?:(?:global|us-gov|[a-z]{2,4})\.)?(?:anthropic|openai|google|meta|amazon)\./;
-/** Regional Bedrock inference profiles carry a surcharge (e.g. +10% on us.*); prefer standard/global keys for aliases. */
-const REGIONAL_BEDROCK = /^(?:us-gov|(?:us|eu|ap|apac|au|jp|ca|sa|me|af|il))\.(?:anthropic|openai|google|meta|amazon)\./i;
+/** Regional Bedrock inference profiles carry a surcharge (e.g. +10% on us. or in.); prefer standard/global keys for aliases. */
+const REGIONAL_BEDROCK =
+  /^(?:bedrock\/(?:(?:us-gov|[a-z]{2})-[a-z]+-\d+\/|mantle\/)|(?:.*\/)?(?!global\.)(?:us-gov|[a-z]{2,4})\.(?:anthropic|openai|google|meta|amazon)\.)/i;
 
 /** lowercase, strip provider prefix (anthropic/…, us.anthropic.…, global.openai.…), bedrock `-v1:0` and date suffixes. */
 export function normalize(model: string): string {
@@ -223,11 +224,8 @@ export function unpricedNote(model: string): string | undefined {
   const e = ov[model];
   if (e && typeof e.unpriced === 'string') return e.unpriced;
   if (resolve(model) !== null) return undefined;
-  for (const c of candidates(model)) {
-    if (ov[c] && typeof ov[c].unpriced === 'string') return ov[c].unpriced;
-  }
   buildCanonIndex();
-  const pinned = pinnedCanon!.get(canon(model));
+  const pinned = pinnedCanon!.get(model) ?? pinnedCanon!.get(canon(model));
   if (pinned !== undefined) return pinned;
   return listedAtZero(model) ? ZERO_UPSTREAM_NOTE : undefined;
 }
@@ -239,16 +237,12 @@ function resolveUncached(model: string): Rates | null {
     const r = fromOverride(ov[model]);
     if (r) return r;
   }
+  buildCanonIndex();
+  if (pinnedCanon!.has(model)) return null;
   let r = fromLitellm(ll[model]);
   if (r) return r;
   r = modelsdevExact(model);
   if (r) return r;
-  for (const c of candidates(model)) {
-    if (ov[c] && typeof ov[c].unpriced === 'string') return null;
-    r = fromOverride(ov[c]) ?? fromLitellm(ll[c]) ?? modelsdevExact(c);
-    if (r) return r;
-  }
-  buildCanonIndex();
   const c = canon(model);
   if (pinnedCanon!.has(c)) return null;
   return normIndex!.get(c) ?? null;
