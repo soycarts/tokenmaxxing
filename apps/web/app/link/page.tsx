@@ -99,7 +99,8 @@ export default async function LinkPage({ searchParams }: { searchParams: Promise
     );
   }
 
-  const { data: used } = await admin.from("link_codes").select("user_id, consumed_at").eq("code", code).maybeSingle();
+  const { data: used } = await admin.from("link_codes").select("user_id, consumed_at, expires_at").eq("code", code).maybeSingle();
+  const expired = Boolean(used && !used.consumed_at && used.expires_at && new Date(used.expires_at).getTime() <= Date.now());
 
   return (
     <Shell>
@@ -109,6 +110,11 @@ export default async function LinkPage({ searchParams }: { searchParams: Promise
           {used.user_id === user.id ? (
             used.consumed_at ? (
               "This device is already linked. Go back to your terminal."
+            ) : expired ? (
+              <>
+                This code has expired. Run{" "}
+                <code className="font-mono text-[0.9em] text-ink">tokenmaxxing link</code> again for a new one.
+              </>
             ) : (
               "Device linked — waiting for your terminal to pick up its token."
             )

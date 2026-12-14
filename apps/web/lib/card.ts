@@ -149,9 +149,11 @@ function times(theme: CardTheme, x: number, baseline: number, size: number): { s
   return { svg, width: s };
 }
 
+const hasRoi = (roi: number | null): roi is number => roi !== null && Number.isFinite(roi);
+
 /** The big figure: the multiple (digits plus a drawn ×) or, without a plan, the dollars. */
 function bigFigure(theme: CardTheme, d: CardData, x: number, baseline: number, maxW: number, maxSize: number): string {
-  if (d.roi === null || !Number.isFinite(d.roi)) {
+  if (!hasRoi(d.roi)) {
     const text = formatUsd(d.api_equiv_usd);
     const f = fit(text, maxW, maxSize, 18);
     return anton(theme, text, { x, y: baseline, size: f.size, width: f.width, fillRole: "ink" });
@@ -235,7 +237,7 @@ function svgOpen(size: CardSize, label: string, theme: CardTheme): string {
 export function describeCard(d: CardData): string {
   const when = PERIOD_WORDS[d.period];
   const money = `${formatUsd(d.api_equiv_usd)} at API list rates`;
-  return d.roi === null
+  return !hasRoi(d.roi)
     ? `@${d.handle} on tokenmaxxing: ${money}, ${when}`
     : `@${d.handle} on tokenmaxxing: ${formatRoi(d.roi)} their plan price, ${money}, ${when}`;
 }
@@ -266,7 +268,7 @@ function renderSm(d: CardData, theme: CardTheme): string {
   body += anton(theme, handle, { x: colX, y: 29, size: hf.size, width: hf.width, fillRole: "ink" });
 
   const unit = "AT API RATES";
-  if (d.roi === null) {
+  if (!hasRoi(d.roi)) {
     const nf = fit("NO PLAN SET", right - colX, 13, 8);
     body += anton(theme, "NO PLAN SET", { x: colX, y: 52, size: nf.size, width: nf.width, fillRole: "ink" });
   } else {
@@ -291,7 +293,7 @@ function renderMd(d: CardData, theme: CardTheme): string {
   const goldBottom = f.y + f.h - stripH;
   let body = panel(theme, f, "gold", stripH);
 
-  const label = d.roi === null ? "API-EQUIVALENT VALUE" : "MULTIPLE OF PLAN PRICE";
+  const label = !hasRoi(d.roi) ? "API-EQUIVALENT VALUE" : "MULTIPLE OF PLAN PRICE";
   const lf = fit(label, colX - left - 16, 12, 8);
   body += anton(theme, label, { x: left, y: 27, size: lf.size, width: lf.width, fillRole: "ink" });
   // Anton's cap height is 0.86 em: at 84px the figure's top clears the label by ~8px.

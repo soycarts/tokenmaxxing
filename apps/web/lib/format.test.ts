@@ -4,6 +4,7 @@ import { formatDate, formatPct, formatRoi, formatTokens, formatUsd, roiOf } from
 describe("format helpers", () => {
   it("formats token counts cleanly across unit and rounding boundaries", () => {
     expect(formatTokens(950)).toBe("950");
+    expect(formatTokens(999.6)).toBe("1.0k");
     expect(formatTokens(1234)).toBe("1.2k");
     expect(formatTokens(99_960)).toBe("100k");
     expect(formatTokens(999_960)).toBe("1.0M");

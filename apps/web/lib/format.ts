@@ -15,7 +15,7 @@ export function formatTokens(n: number | null | undefined): string {
     [1e12, 999.5e9, "T"],
     [1e9, 999.5e6, "B"],
     [1e6, 999.5e3, "M"],
-    [1e3, 1000, "k"],
+    [1e3, 999.5, "k"],
   ];
   for (const [size, threshold, suffix] of units) {
     if (abs >= threshold) {

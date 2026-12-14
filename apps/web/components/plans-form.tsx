@@ -39,13 +39,18 @@ const money = (n: number) => `${(Number.isInteger(n) ? usd0 : usd2).format(n)}/m
 export function PlansForm({ action, initial }: { action: Action; initial: PlansFormState }) {
   const [state, formAction] = useActionState(action, initial, "/me");
   // Remount on every add/remove so the uncontrolled fields take the new rows' values.
-  return <Rows key={state.v} rows={state.rows} formAction={formAction} />;
+  return <Rows key={state.v} rows={state.rows} error={state.error} formAction={formAction} />;
 }
 
-function Rows({ rows, formAction }: { rows: FormRows; formAction: (form: FormData) => void }) {
+function Rows({ rows, error, formAction }: { rows: FormRows; error?: string; formAction: (form: FormData) => void }) {
   const [live, setLive] = useState(() => sanitizePlans(rowsToForm(rows)));
   return (
     <form action={formAction} noValidate onChange={(e) => setLive(sanitizePlans(new FormData(e.currentTarget)))} className="space-y-6">
+      {error && (
+        <p role="alert" className="rounded-xl border-[2.5px] border-danger bg-surface px-4 py-3 text-sm font-medium text-ink">
+          {error}
+        </p>
+      )}
       {/* The first submit button is what Enter presses: make it Save, not a row's remove. */}
       <button type="submit" name="op" value="save" tabIndex={-1} aria-hidden className="sr-only">
         Save plans

@@ -11,11 +11,13 @@ describe("whoFromCookies", () => {
     expect(whoFromCookies(c)).toEqual({ avatarUrl: meta.avatar_url, login: "carter" });
   });
 
-  it("joins chunked cookies in order and ignores a stale unchunked cookie alongside chunks", () => {
+  it("joins chunked cookies in order and falls back to unchunked when an orphaned chunk is invalid", () => {
     const value = `base64-${b64url(session({ user: { user_metadata: meta } }))}`;
     const cut = Math.floor(value.length / 2);
     const c = `sb-abc-auth-token=stale; sb-abc-auth-token.1=${value.slice(cut)}; sb-abc-auth-token.0=${value.slice(0, cut)}`;
     expect(whoFromCookies(c)?.login).toBe("carter");
+    const fallback = `sb-abc-auth-token=${value}; sb-abc-auth-token.1=orphaned-garbage`;
+    expect(whoFromCookies(fallback)?.login).toBe("carter");
   });
 
   it("falls back to the access token's claims", () => {

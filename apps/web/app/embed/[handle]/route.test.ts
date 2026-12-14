@@ -18,6 +18,7 @@ describe("GET /embed/{handle}", () => {
     expect(csp).toContain("default-src 'none'");
     const html = await res.text();
     expect(html).toContain("<svg");
+    expect(html).toContain('<meta name="color-scheme" content="dark">');
     expect(html).toContain(">@CARTER</text>");
     expect(html).toMatch(/<a href="[^"]+\/u\/carter" target="_blank" rel="noopener">/);
   });
@@ -25,6 +26,7 @@ describe("GET /embed/{handle}", () => {
   it("runs exactly one script, the resize ping, allowed by its hash", async () => {
     const res = await get("carter");
     const html = await res.text();
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts).toEqual([RESIZE_SCRIPT]);
     expect(RESIZE_SCRIPT.split("\n")).toHaveLength(3);

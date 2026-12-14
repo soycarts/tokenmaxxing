@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { escapeXml } from "./badge";
+import type { CardTheme } from "./card";
 
 /**
  * /embed/{handle}: the md card in a bare HTML page for an <iframe>. No site chrome and no
@@ -22,13 +23,14 @@ export const EMBED_CSP = [
   "frame-ancestors *",
 ].join("; ");
 
-export function embedHtml({ svg, href, title }: { svg: string; href: string; title: string }): string {
+export function embedHtml({ svg, href, title, theme = "auto" }: { svg: string; href: string; title: string; theme?: CardTheme }): string {
+  const colorScheme = theme === "auto" ? "light dark" : theme;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="${colorScheme}">
 <meta name="robots" content="noindex">
 <title>${escapeXml(title)}</title>
 <style>

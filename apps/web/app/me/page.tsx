@@ -175,10 +175,27 @@ export default async function MePage({ searchParams }: { searchParams: Promise<R
                   </p>
                 </div>
                 {o.role === "owner" ? (
-                  <form action={deleteOrg}>
-                    <input type="hidden" name="slug" value={o.slug} />
-                    <SubmitButton className={dangerButtonClass} pendingLabel="Deleting…">Delete org</SubmitButton>
-                  </form>
+                  <details className="sm:text-right">
+                    <summary className={`${dangerButtonClass} cursor-pointer list-none`}>Delete org</summary>
+                    <form action={deleteOrg} className="mt-2 flex flex-col gap-2 sm:items-end">
+                      <input type="hidden" name="slug" value={o.slug} />
+                      <label htmlFor={`del-org-${o.slug}`} className="text-xs text-ink-2">
+                        Type <span className="font-mono font-semibold text-ink">{o.slug}</span> to permanently delete this org and remove all members.
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id={`del-org-${o.slug}`}
+                          name="confirm"
+                          required
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={o.slug}
+                          className={`${inputClass} w-40 font-mono text-sm`}
+                        />
+                        <SubmitButton className={dangerButtonClass} pendingLabel="Deleting…">Confirm</SubmitButton>
+                      </div>
+                    </form>
+                  </details>
                 ) : (
                   <form action={leaveOrg}>
                     <input type="hidden" name="slug" value={o.slug} />

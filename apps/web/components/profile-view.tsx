@@ -9,13 +9,14 @@ import type { ProfilePage } from "@/lib/data";
 import { siteUrl } from "@/lib/env";
 import { formatPct, formatRoi, formatTokens, formatUsd, roiOf } from "@/lib/format";
 import { PERIOD_LABEL, PERIODS } from "@/lib/periods";
-import { describePlans } from "@/lib/plans";
+import { DAYS_PER_MONTH, describePlans } from "@/lib/plans";
 import type { Sponsor } from "@/lib/sponsors";
 
 export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: Sponsor | null }) {
   const monthly = Number(p.plans_monthly_usd ?? p.plan_monthly_usd) || 0;
   const days = Number(p.period_days) || 0;
-  const periodCost = monthly > 0 && days > 0 ? (monthly * days) / 30.4375 : Number(p.plan_period_usd) || 0;
+  const rawPeriod = Number(p.plan_period_usd) || 0;
+  const periodCost = rawPeriod > 0 ? rawPeriod : monthly > 0 && days > 0 ? (monthly * days) / DAYS_PER_MONTH : 0;
   const roi = roiOf(Number(p.api_equiv_usd) || 0, periodCost);
   const unpriced = p.models.filter((m) => !m.priced);
 
@@ -39,7 +40,7 @@ export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: S
         <Chips label="Period" items={PERIODS.map((x) => ({ value: x, label: PERIOD_LABEL[x] }))} active={p.period} href={(x) => `/u/${p.handle}?period=${x}`} />
       </header>
 
-      <RoiPoster p={p} roi={roi} />
+      <RoiPoster p={p} roi={roi} periodCost={periodCost} />
       {p.public && (sponsor ? <SponsorStrip s={sponsor} /> : <SponsorThisSpot label="Sponsor this spot" className="mt-3" />)}
 
       <dl className="sticker mt-8 grid grid-cols-2 overflow-hidden sm:grid-cols-4">
@@ -123,11 +124,12 @@ export function ProfileView({ p, sponsor = null }: { p: ProfilePage; sponsor?: S
  * The share-ready card: the multiple as a poster, gold, with a "paid for itself" stamp once
  * the plan has. Without a plan, the dollar figure takes the stage instead.
  */
-function RoiPoster({ p, roi }: { p: ProfilePage; roi: number | null }) {
+function RoiPoster({ p, roi, periodCost }: { p: ProfilePage; roi: number | null; periodCost: number }) {
   const monthly = Number(p.plans_monthly_usd ?? p.plan_monthly_usd) || 0;
   const planText = describePlans(p.plans, { provider: true });
   const paidOff = roi !== null && roi >= 1;
   const periodWord = PERIOD_LABEL[p.period].toLowerCase();
+  const periodLabel = periodCost > 0 && periodCost < 0.005 ? "<$0.01" : formatUsd(periodCost, { cents: true });
   return (
     <section aria-label="Return on plan" className="sticker relative mt-10 overflow-hidden bg-gold text-on-gold">
       <div className="grid gap-2 px-5 pb-6 pt-6 sm:px-9 sm:pb-8 sm:pt-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
@@ -143,7 +145,7 @@ function RoiPoster({ p, roi }: { p: ProfilePage; roi: number | null }) {
               <>
                 <strong className="font-bold">{formatUsd(p.api_equiv_usd)}</strong> of API-equivalent usage against{" "}
                 {formatUsd(monthly, { cents: true })}/mo of plans{planText ? ` (${planText})` : ""}. Prorated to the period:{" "}
-                {formatUsd(p.plan_period_usd, { cents: true })}.
+                {periodLabel}.
               </>
             ) : (
               <>No plan set, so no ROI. {p.is_you ? <Link href="/me" className="font-bold underline">Set one</Link> : null}</>

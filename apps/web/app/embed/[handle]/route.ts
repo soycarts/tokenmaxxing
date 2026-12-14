@@ -11,8 +11,9 @@ import { parsePeriod } from "@/lib/periods";
 export async function GET(request: Request, ctx: { params: Promise<{ handle: string }> }) {
   const handle = decodeURIComponent((await ctx.params).handle).toLowerCase();
   const url = new URL(request.url);
-  const svg = await cardSvg(handle, parsePeriod(url.searchParams.get("period"), "month"), "md", parseCardTheme(url.searchParams.get("theme")));
-  const html = embedHtml({ svg, href: `${siteUrl()}/u/${encodeURIComponent(handle)}`, title: `@${handle} on tokenmaxxing` });
+  const theme = parseCardTheme(url.searchParams.get("theme"));
+  const svg = await cardSvg(handle, parsePeriod(url.searchParams.get("period"), "month"), "md", theme);
+  const html = embedHtml({ svg, href: `${siteUrl()}/u/${encodeURIComponent(handle)}`, title: `@${handle} on tokenmaxxing`, theme });
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

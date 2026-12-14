@@ -15,7 +15,15 @@ import { createClient, getSessionUser } from "@/lib/supabase/server";
  */
 
 function back(to: string, key: "ok" | "error", message: string): never {
-  const u = new URL(to, "https://x.invalid");
+  let u: URL;
+  try {
+    u = new URL(to, "https://x.invalid");
+  } catch {
+    u = new URL("/me", "https://x.invalid");
+  }
+  if (u.origin !== "https://x.invalid" || u.pathname.startsWith("//")) {
+    u = new URL("/me", "https://x.invalid");
+  }
   u.searchParams.set(key, message);
   redirect(`${u.pathname}${u.search}${u.hash}`);
 }
@@ -62,21 +70,23 @@ export async function setPublic(form: FormData) {
  */
 export async function savePlans(prev: PlansFormState, form: FormData): Promise<PlansFormState> {
   const op = String(form.get("op") ?? "save");
+  const rows = rowsFromForm(form);
   if (op.startsWith("add:") || op.startsWith("remove:")) {
-    return { rows: applyPlanOp(rowsFromForm(form), op), v: (prev?.v ?? 0) + 1 };
+    return { rows: applyPlanOp(rows, op), v: (prev?.v ?? 0) + 1 };
+  }
+  const bad = invalidRows(rows);
+  if (bad > 0) {
+    return {
+      rows,
+      v: (prev?.v ?? 0) + 1,
+      error: `${bad === 1 ? "One row is" : `${bad} rows are`} invalid: seats must be 1 to 99 and a custom amount $0.01 to $10,000 a month. Nothing was saved.`,
+    };
   }
   const { supabase, user } = await requireUser();
   const plans = sanitizePlans(form);
   const { error } = await supabase.from("profiles").update({ plans }).eq("id", user.id);
   if (error) back("/me", "error", "Could not save plans.");
-  const bad = invalidRows(rowsFromForm(form));
-  back(
-    "/me",
-    "ok",
-    bad
-      ? `Plans saved. ${bad === 1 ? "One row was" : `${bad} rows were`} left out: seats must be 1 to 99 and a custom amount $0.01 to $10,000 a month.`
-      : "Plans saved.",
-  );
+  back("/me", "ok", "Plans saved.");
 }
 
 export async function renameDevice(form: FormData) {
@@ -134,7 +144,9 @@ export async function leaveOrg(form: FormData) {
 
 export async function deleteOrg(form: FormData) {
   const { supabase, user } = await requireUser();
-  const slug = String(form.get("slug") ?? "");
+  const slug = String(form.get("slug") ?? "").trim().toLowerCase();
+  const confirm = String(form.get("confirm") ?? "").trim().toLowerCase();
+  if (!slug || confirm !== slug) back("/me", "error", "Type the org URL slug exactly to confirm deletion.");
   const { data, error } = await supabase.from("orgs").delete().eq("slug", slug).eq("owner_id", user.id).select("name");
   if (error) back("/me", "error", "Could not delete the org.");
   if (!data?.length) back("/me", "error", "Org not found.");

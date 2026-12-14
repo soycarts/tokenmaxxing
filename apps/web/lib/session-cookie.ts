@@ -58,30 +58,33 @@ export function whoFromCookies(cookieHeader: string): Who | null {
   }
 
   for (const list of chunks.values()) {
-    const numbered = list.filter((c) => c.i >= 0);
-    const ordered = (numbered.length ? numbered : list).sort((a, b) => a.i - b.i);
-    let raw = ordered.map((c) => c.v).join("");
-    try {
-      raw = decodeURIComponent(raw);
-    } catch {
-      // leave it as it is
-    }
-    try {
-      const json = raw.startsWith(PREFIX) ? fromBase64Url(raw.slice(PREFIX.length)) : raw;
-      const session = JSON.parse(json) as { user?: { user_metadata?: unknown }; access_token?: unknown };
-      const who = fromMeta(session.user?.user_metadata);
-      if (who) return who;
-      // no user object stored: the access token's claims carry the same metadata
-      const token = str(session.access_token);
-      if (token) {
-        const claims = JSON.parse(fromBase64Url(token.split(".")[1] ?? "")) as { user_metadata?: unknown };
-        const fromToken = fromMeta(claims.user_metadata);
-        if (fromToken) return fromToken;
+    const numbered = list.filter((c) => c.i >= 0).sort((a, b) => a.i - b.i);
+    const unchunked = list.filter((c) => c.i < 0);
+    const groups = [numbered, unchunked].filter((g) => g.length > 0);
+    for (const ordered of groups) {
+      let raw = ordered.map((c) => c.v).join("");
+      try {
+        raw = decodeURIComponent(raw);
+      } catch {
+        // leave it as it is
       }
-      // a session with nothing we can show is still a session
-      return { avatarUrl: null, login: null };
-    } catch {
-      continue;
+      try {
+        const json = raw.startsWith(PREFIX) ? fromBase64Url(raw.slice(PREFIX.length)) : raw;
+        const session = JSON.parse(json) as { user?: { user_metadata?: unknown }; access_token?: unknown };
+        const who = fromMeta(session.user?.user_metadata);
+        if (who) return who;
+        // no user object stored: the access token's claims carry the same metadata
+        const token = str(session.access_token);
+        if (token) {
+          const claims = JSON.parse(fromBase64Url(token.split(".")[1] ?? "")) as { user_metadata?: unknown };
+          const fromToken = fromMeta(claims.user_metadata);
+          if (fromToken) return fromToken;
+        }
+        // a session with nothing we can show is still a session
+        return { avatarUrl: null, login: null };
+      } catch {
+        continue;
+      }
     }
   }
   return null;

@@ -36,9 +36,16 @@ export function SubmitButton({
   const { pending, data } = useFormStatus();
   const [clicked, setClicked] = useState(false);
   const timers = useRef<number[]>([]);
-  useEffect(() => () => {
-    for (const id of timers.current) window.clearTimeout(id);
-  }, []);
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setClicked(false);
+    };
+    if (plainPost) window.addEventListener("pageshow", onPageShow);
+    return () => {
+      if (plainPost) window.removeEventListener("pageshow", onPageShow);
+      for (const id of timers.current) window.clearTimeout(id);
+    };
+  }, [plainPost]);
 
   const mine = !name || !data || data.get(name) === value;
   const busy = (pending && mine) || clicked;
