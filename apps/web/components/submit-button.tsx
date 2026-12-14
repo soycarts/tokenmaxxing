@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 /**
  * A submit button that shows something is happening. With a server action, `useFormStatus`
- * reports the pending state; with a plain POST form (sign-in, sign-out) the click itself flips
- * a local flag until the navigation lands. Either way the label changes and the button dims.
+ * reports the pending state cleanly and resets the moment the action completes. With a plain
+ * POST form (`plainPost`, e.g. sign-in or sign-out), the click flips a local flag on the next
+ * macrotask until navigation lands.
  *
  * In a form with several submit buttons, give each a `name`/`value`: only the one that was
  * pressed shows the pending state (the submission's form data names its submitter).
@@ -18,6 +19,7 @@ export function SubmitButton({
   name,
   value,
   formNoValidate,
+  plainPost = false,
   "aria-label": ariaLabel,
 }: {
   children: React.ReactNode;
@@ -27,10 +29,24 @@ export function SubmitButton({
   value?: string;
   /** Submit without the browser's field validation (add/remove row buttons). */
   formNoValidate?: boolean;
+  /** Set for plain non-action POST forms (e.g. /auth/signin, /auth/signout) where useFormStatus does not fire. */
+  plainPost?: boolean;
   "aria-label"?: string;
 }) {
   const { pending, data } = useFormStatus();
   const [clicked, setClicked] = useState(false);
+  const timers = useRef<number[]>([]);
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setClicked(false);
+    };
+    if (plainPost) window.addEventListener("pageshow", onPageShow);
+    return () => {
+      if (plainPost) window.removeEventListener("pageshow", onPageShow);
+      for (const id of timers.current) window.clearTimeout(id);
+    };
+  }, [plainPost]);
+
   const mine = !name || !data || data.get(name) === value;
   const busy = (pending && mine) || clicked;
 
@@ -44,15 +60,20 @@ export function SubmitButton({
       className={className}
       disabled={busy}
       aria-busy={busy}
-      onClick={(e) => {
-        const form = e.currentTarget.form;
-        if (form && !formNoValidate && !form.checkValidity()) return;
-        // Defer: a submit button that is disabled by the time the click's default action runs
-        // does not submit a plain POST form (the GitHub sign-in form). Flip the flag on the next
-        // macrotask, after the browser has started the submission.
-        window.setTimeout(() => setClicked(true), 0);
-        window.setTimeout(() => setClicked(false), 8000);
-      }}
+      onClick={
+        plainPost
+          ? (e) => {
+              const form = e.currentTarget.form;
+              if (form && !formNoValidate && !form.checkValidity()) return;
+              // Defer: disabling a submit button during click cancels a plain POST submission.
+              for (const id of timers.current) window.clearTimeout(id);
+              timers.current = [
+                window.setTimeout(() => setClicked(true), 0),
+                window.setTimeout(() => setClicked(false), 8000),
+              ];
+            }
+          : undefined
+      }
     >
       {busy ? (
         <span className="inline-flex items-center gap-2">

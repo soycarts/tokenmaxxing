@@ -61,21 +61,23 @@ export async function setPublic(form: FormData) {
  */
 export async function savePlans(prev: PlansFormState, form: FormData): Promise<PlansFormState> {
   const op = String(form.get("op") ?? "save");
+  const rows = rowsFromForm(form);
   if (op.startsWith("add:") || op.startsWith("remove:")) {
-    return { rows: applyPlanOp(rowsFromForm(form), op), v: (prev?.v ?? 0) + 1 };
+    return { rows: applyPlanOp(rows, op), v: (prev?.v ?? 0) + 1 };
+  }
+  const bad = invalidRows(rows);
+  if (bad > 0) {
+    return {
+      rows,
+      v: (prev?.v ?? 0) + 1,
+      error: `${bad === 1 ? "One row is" : `${bad} rows are`} invalid: seats must be 1 to 99 and a custom amount $0.01 to $10,000 a month. Nothing was saved.`,
+    };
   }
   const { supabase, user } = await requireUser();
   const plans = sanitizePlans(form);
   const { error } = await supabase.from("profiles").update({ plans }).eq("id", user.id);
   if (error) back("/me", "error", "Could not save plans.");
-  const bad = invalidRows(rowsFromForm(form));
-  back(
-    "/me",
-    "ok",
-    bad
-      ? `Plans saved. ${bad === 1 ? "One row was" : `${bad} rows were`} left out: seats must be 1 to 99 and a custom amount $0.01 to $10,000 a month.`
-      : "Plans saved.",
-  );
+  back("/me", "ok", "Plans saved.");
 }
 
 export async function renameDevice(form: FormData) {
@@ -83,8 +85,9 @@ export async function renameDevice(form: FormData) {
   const id = String(form.get("id") ?? "");
   const name = String(form.get("name") ?? "").trim().slice(0, 64);
   if (!name) back("/me", "error", "Device names can't be empty.");
-  const { error } = await supabase.from("devices").update({ name }).eq("id", id).eq("user_id", user.id);
+  const { data, error } = await supabase.from("devices").update({ name }).eq("id", id).eq("user_id", user.id).select("id");
   if (error) back("/me", "error", "Could not rename the device.");
+  if (!data?.length) back("/me", "error", "Device not found.");
   back("/me", "ok", "Device renamed.");
 }
 
@@ -93,8 +96,9 @@ export async function revokeDevice(form: FormData) {
   const admin = createAdminClient();
   if (!admin) back("/me", "error", "Revoking needs the server key, which is not configured.");
   const id = String(form.get("id") ?? "");
-  const { error } = await admin.from("api_tokens").delete().eq("device_id", id).eq("user_id", user.id);
+  const { data, error } = await admin.from("api_tokens").delete().eq("device_id", id).eq("user_id", user.id).select("device_id");
   if (error) back("/me", "error", "Could not revoke the device.");
+  if (!data?.length) back("/me", "error", "Device was already revoked or not found.");
   back("/me", "ok", "Device revoked. Its past usage stays; it can no longer push.");
 }
 
@@ -121,11 +125,23 @@ export async function joinOrg(form: FormData) {
 export async function leaveOrg(form: FormData) {
   const { supabase, user } = await requireUser();
   const slug = String(form.get("slug") ?? "");
-  const { data: org } = await supabase.from("orgs").select("id").eq("slug", slug).maybeSingle();
+  const { data: org } = await supabase.from("orgs").select("id, owner_id").eq("slug", slug).maybeSingle();
   if (!org) back("/me", "error", "Org not found.");
+  if (org.owner_id === user.id) back("/me", "error", "Owners cannot leave their own org; delete the org instead.");
   const { error } = await supabase.from("org_members").delete().eq("org_id", org.id).eq("user_id", user.id);
   if (error) back("/me", "error", "Could not leave the org.");
   back("/me", "ok", "Left the org.");
+}
+
+export async function deleteOrg(form: FormData) {
+  const { supabase, user } = await requireUser();
+  const slug = String(form.get("slug") ?? "").trim().toLowerCase();
+  const confirm = String(form.get("confirm") ?? "").trim().toLowerCase();
+  if (!slug || confirm !== slug) back("/me", "error", "Type the org URL slug exactly to confirm deletion.");
+  const { data, error } = await supabase.from("orgs").delete().eq("slug", slug).eq("owner_id", user.id).select("name");
+  if (error) back("/me", "error", "Could not delete the org.");
+  if (!data?.length) back("/me", "error", "Org not found.");
+  back("/me", "ok", `Deleted ${data[0].name}.`);
 }
 
 export async function deleteAccount(form: FormData) {
@@ -137,6 +153,10 @@ export async function deleteAccount(form: FormData) {
   if (!admin) back("/me", "error", "Deleting needs the server key, which is not configured.");
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) back("/me", "error", "Could not delete the account.");
-  await supabase.auth.signOut();
-  redirect("/?ok=deleted");
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch {
+    /* session already invalidated with the deleted user */
+  }
+  back("/me", "ok", "Your account and data have been deleted.");
 }

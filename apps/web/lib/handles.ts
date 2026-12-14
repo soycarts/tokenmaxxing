@@ -6,7 +6,8 @@ export function suggestHandle(login: string | null | undefined): string {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 24);
+    .slice(0, 24)
+    .replace(/-+$/, "");
   return HANDLE_RE.test(base) ? base : "";
 }
 
@@ -15,5 +16,6 @@ export function suggestSlug(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 32);
+    .slice(0, 32)
+    .replace(/-+$/, "");
 }

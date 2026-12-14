@@ -149,7 +149,13 @@ export function rowsFromPlans(plans: Plans): FormRows {
   return out;
 }
 
-const num = (s: string) => (/^\s*\d+(\.\d+)?\s*$/.test(s) ? Number(s) : NaN);
+const num = (s: string) => (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s.trim()) ? Number(s.trim()) : NaN);
+
+/** Strip optional leading $ and US thousands separators without mangling decimal commas. */
+const cleanMoney = (s: string) => {
+  const t = s.trim().replace(/^\$\s*/, "");
+  return /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t) ? t.replace(/,/g, "") : t;
+};
 
 /** Form rows as plan-line objects: blank rows (plan "") are skipped, a blank qty means 1. */
 function linesFromRows(rows: FormRows): Record<Provider, unknown[]> {
@@ -160,7 +166,7 @@ function linesFromRows(rows: FormRows): Record<Provider, unknown[]> {
       .map((r) => ({
         plan: r.plan,
         qty: r.qty.trim() === "" ? 1 : num(r.qty),
-        ...(r.plan === CUSTOM ? { label: r.label, monthly: num(r.monthly.replace("$", "")) } : {}),
+        ...(r.plan === CUSTOM ? { label: r.label, monthly: num(cleanMoney(r.monthly)) } : {}),
       }));
   }
   return out;
@@ -227,7 +233,7 @@ export function describePlans(plans: unknown, opts: { provider?: boolean } = {})
 }
 
 /** What the /me plans form renders; `v` changes on every add/remove so the form remounts with the new rows. */
-export type PlansFormState = { rows: FormRows; v: number };
+export type PlansFormState = { rows: FormRows; v: number; error?: string };
 
 /**
  * The form's add/remove buttons, applied to the posted rows without saving:

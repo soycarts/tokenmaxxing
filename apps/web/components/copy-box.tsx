@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Text with a copy button. The full variant is a sticker with a Liquorice title bar naming
@@ -8,12 +8,20 @@ import { useState } from "react";
  */
 export function CopyBox({ text, label, title, compact = false }: { text: string; label: string; title?: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        setCopied(false);
+      }, 1800);
     } catch {
       setCopied(false);
     }

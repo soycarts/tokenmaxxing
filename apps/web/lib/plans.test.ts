@@ -114,6 +114,34 @@ describe("sanitizePlans", () => {
       google: [{ plan: "ai-pro", qty: 2 }],
     });
     expect(invalidRows(rowsFromForm(f))).toBe(1);
+
+    // Custom money accepts leading decimals and US thousands separators, rejects decimal commas and internal spaces
+    const moneyForm = form({
+      rows_openai: "4",
+      plan_openai_0: "custom",
+      qty_openai_0: "1",
+      label_openai_0: "Sub-dollar",
+      monthly_openai_0: ".50",
+      plan_openai_1: "custom",
+      qty_openai_1: "1",
+      label_openai_1: "Enterprise",
+      monthly_openai_1: "$1,000.50",
+      plan_openai_2: "custom",
+      qty_openai_2: "1",
+      label_openai_2: "Comma decimal",
+      monthly_openai_2: "19,99",
+      plan_openai_3: "custom",
+      qty_openai_3: "1",
+      label_openai_3: "Spaced",
+      monthly_openai_3: "1 2 3",
+    });
+    expect(sanitizePlans(moneyForm)).toEqual({
+      openai: [
+        { plan: "custom", label: "Sub-dollar", monthly: 0.5, qty: 1 },
+        { plan: "custom", label: "Enterprise", monthly: 1000.5, qty: 1 },
+      ],
+    });
+    expect(invalidRows(rowsFromForm(moneyForm))).toBe(2);
   });
 
   it("round-trips saved plans through the form rows", () => {

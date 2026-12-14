@@ -26,3 +26,12 @@ export function normalizeLinkCode(raw: string | null | undefined): string | null
 export function isValidLinkCode(code: string): boolean {
   return LINK_CODE_RE.test(code);
 }
+
+/** True for a link code row that was never consumed and whose expiry has passed. */
+export function linkCodeExpired(
+  row: { consumed_at?: string | null; expires_at?: string | null } | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!row || row.consumed_at || !row.expires_at) return false;
+  return new Date(row.expires_at).getTime() <= now;
+}

@@ -7,7 +7,7 @@ export function SignInButton({ next, label = "Sign in with GitHub" }: { next: st
   return (
     <form action="/auth/signin" method="post">
       <input type="hidden" name="next" value={next} />
-      <SubmitButton pendingLabel="Redirecting to GitHub…" className={bigPrimaryButtonClass}>
+      <SubmitButton plainPost pendingLabel="Redirecting to GitHub…" className={bigPrimaryButtonClass}>
         {label}
       </SubmitButton>
       <p className="mt-3 text-sm text-ink-2">

@@ -27,7 +27,7 @@ export function HandleForm({ suggestion, next }: { suggestion: string; next: str
           spellCheck={false}
           className={`${inputClass} font-mono`}
         />
-        <SubmitButton pendingLabel="Saving…" className={primaryButtonClass}>
+        <SubmitButton pendingLabel="Saving…" className={`${primaryButtonClass} shrink-0 whitespace-nowrap`}>
           Save handle
         </SubmitButton>
       </div>

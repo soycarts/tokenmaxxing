@@ -6,7 +6,7 @@ import { NotConfigured } from "@/components/not-configured";
 import { SignInButton } from "@/components/sign-in";
 import { SubmitButton } from "@/components/submit-button";
 import { suggestHandle } from "@/lib/handles";
-import { normalizeLinkCode } from "@/lib/link-code";
+import { linkCodeExpired, normalizeLinkCode } from "@/lib/link-code";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { confirmLink } from "./actions";
@@ -99,16 +99,31 @@ export default async function LinkPage({ searchParams }: { searchParams: Promise
     );
   }
 
-  const { data: used } = await admin.from("link_codes").select("user_id, consumed_at").eq("code", code).maybeSingle();
+  const { data: used } = await admin.from("link_codes").select("user_id, consumed_at, expires_at").eq("code", code).maybeSingle();
+  const expired = linkCodeExpired(used);
 
   return (
     <Shell>
       {flash}
       {used ? (
         <p className="mt-4 max-w-[56ch] text-lg text-ink-2">
-          {used.user_id === user.id && used.consumed_at
-            ? "This device is already linked. Go back to your terminal."
-            : "This code has already been used. Run `tokenmaxxing link` again for a new one."}
+          {used.user_id === user.id ? (
+            used.consumed_at ? (
+              "This device is already linked. Go back to your terminal."
+            ) : expired ? (
+              <>
+                This code has expired. Run{" "}
+                <code className="font-mono text-[0.9em] text-ink">tokenmaxxing link</code> again for a new one.
+              </>
+            ) : (
+              "Device linked — waiting for your terminal to pick up its token."
+            )
+          ) : (
+            <>
+              This code has already been used. Run{" "}
+              <code className="font-mono text-[0.9em] text-ink">tokenmaxxing link</code> again for a new one.
+            </>
+          )}
         </p>
       ) : (
         <form action={confirmLink} className="sticker mt-4 max-w-xl px-6 py-7 sm:px-8">

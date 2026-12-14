@@ -39,13 +39,18 @@ const money = (n: number) => `${(Number.isInteger(n) ? usd0 : usd2).format(n)}/m
 export function PlansForm({ action, initial }: { action: Action; initial: PlansFormState }) {
   const [state, formAction] = useActionState(action, initial, "/me");
   // Remount on every add/remove so the uncontrolled fields take the new rows' values.
-  return <Rows key={state.v} rows={state.rows} formAction={formAction} />;
+  return <Rows key={state.v} rows={state.rows} error={state.error} formAction={formAction} />;
 }
 
-function Rows({ rows, formAction }: { rows: FormRows; formAction: (form: FormData) => void }) {
+function Rows({ rows, error, formAction }: { rows: FormRows; error?: string; formAction: (form: FormData) => void }) {
   const [live, setLive] = useState(() => sanitizePlans(rowsToForm(rows)));
   return (
-    <form action={formAction} onChange={(e) => setLive(sanitizePlans(new FormData(e.currentTarget)))} className="space-y-6">
+    <form action={formAction} noValidate onChange={(e) => setLive(sanitizePlans(new FormData(e.currentTarget)))} className="space-y-6">
+      {error && (
+        <p role="alert" className="rounded-xl border-[2.5px] border-danger bg-surface px-4 py-3 text-sm font-medium text-ink">
+          {error}
+        </p>
+      )}
       {/* The first submit button is what Enter presses: make it Save, not a row's remove. */}
       <button type="submit" name="op" value="save" tabIndex={-1} aria-hidden className="sr-only">
         Save plans
@@ -76,10 +81,15 @@ function ProviderRows({ provider, rows, monthly }: { provider: Provider; rows: F
   return (
     <fieldset className="min-w-0 rounded-2xl border-2 border-line bg-sunk/60 px-3 pb-4 pt-3 sm:px-4">
       <legend className="sr-only">{name}</legend>
-      <div aria-hidden className="flex items-baseline justify-between gap-3">
-        <span className="font-semibold">{name}</span>
-        <span className={`num text-sm ${monthly > 0 ? "font-semibold text-ink" : "text-muted"}`}>{monthly > 0 ? money(monthly) : "none"}</span>
+      <div className="flex items-baseline justify-between gap-3">
+        <span aria-hidden="true" className="font-semibold">{name}</span>
+        <span aria-live="polite" className={`num text-sm ${monthly > 0 ? "font-semibold text-ink" : "text-muted"}`}>
+          {monthly > 0 ? money(monthly) : "none"}
+        </span>
       </div>
+      {provider === "cursor" && (
+        <p className="mt-1 text-xs text-muted">Cursor tokens are not tracked locally yet, so a Cursor plan lowers combined ROI.</p>
+      )}
       <input type="hidden" name={`rows_${provider}`} value={rows.length} />
       <ul className="mt-2.5 space-y-2.5">
         {rows.map((r, i) => {
@@ -148,7 +158,14 @@ function ProviderRows({ provider, rows, monthly }: { provider: Provider; rows: F
       </ul>
       {rows.length < LINES_MAX && (
         <div className="mt-3">
-          <SubmitButton name="op" value={`add:${provider}`} formNoValidate pendingLabel="Adding…" className={addClass}>
+          <SubmitButton
+            name="op"
+            value={`add:${provider}`}
+            formNoValidate
+            pendingLabel="Adding…"
+            className={addClass}
+            aria-label={`Add another ${name} plan`}
+          >
             Add another plan
           </SubmitButton>
         </div>

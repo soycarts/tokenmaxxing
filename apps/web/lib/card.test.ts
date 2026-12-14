@@ -86,11 +86,16 @@ describe("renderCard", () => {
     expect(renderCard(DATA, "sm")).not.toContain("claude-opus-5-5");
   });
 
-  it("without a plan the dollars take the stage", () => {
-    const svg = renderCard({ ...DATA, roi: null }, "md");
-    expect(svg).toContain(">$4,476</text>");
-    expect(svg).toContain(">API-EQUIVALENT VALUE</text>");
-    expect(svg).not.toContain("21.8");
+  it("without a plan or with non-finite roi the dollars take the stage consistently", () => {
+    for (const roi of [null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const md = renderCard({ ...DATA, roi }, "md");
+      expect(md).toContain(">$4,476</text>");
+      expect(md).toContain(">API-EQUIVALENT VALUE</text>");
+      expect(md).not.toContain("MULTIPLE OF PLAN PRICE");
+      expect(md).not.toContain("—×");
+      const sm = renderCard({ ...DATA, roi }, "sm");
+      expect(sm).toContain(">NO PLAN SET</text>");
+    }
   });
 
   it("never reaches outside itself: no scripts, foreignObject, external refs or fonts", () => {

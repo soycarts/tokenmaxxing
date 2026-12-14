@@ -24,10 +24,11 @@ export function wantsMarkdown(accept: string | null, search: URLSearchParams): b
   let md = 0;
   let html = 0;
   for (const part of accept.split(",")) {
-    const [type, ...params] = part.trim().toLowerCase().split(";");
+    const [rawType, ...params] = part.trim().toLowerCase().split(";");
+    const type = rawType.trim();
     const qp = params.map((x) => x.trim()).find((x) => x.startsWith("q="));
     const q = qp ? Number(qp.slice(2)) : 1;
-    if (!Number.isFinite(q)) continue;
+    if (!Number.isFinite(q) || q < 0 || q > 1) continue;
     if (type === "text/markdown" || type === "text/x-markdown") md = Math.max(md, q);
     else if (type === "text/html" || type === "application/xhtml+xml") html = Math.max(html, q);
   }
