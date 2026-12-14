@@ -5,8 +5,6 @@ import { usePathname } from "next/navigation";
 
 import { chipClass } from "@/components/chip";
 
-export { chipClass };
-
 /** A header chip. The current section is pressed in and filled with its candy colour. */
 export function NavChip({ href, tone, children }: { href: string; tone: string; children: React.ReactNode }) {
   const pathname = usePathname();

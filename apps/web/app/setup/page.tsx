@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CopyBox } from "@/components/copy-box";
 import { Code, PageShell, Section } from "@/components/prose";
 import { INSTALL_COMMAND, ONBOARDING_PROMPT } from "@/lib/copy";
-import { GRANULARITY_COMMAND, GRANULARITY_TEXT, UPLOADED } from "@/lib/setup-content";
+import { GRANULARITY_COMMAND, GRANULARITY_TEXT, LINK_COMMAND, PLAN_COMMAND, PUSH_COMMAND, UPLOADED } from "@/lib/setup-content";
 
 export const metadata: Metadata = { title: "Setup" };
 
@@ -24,11 +24,11 @@ export default function SetupPage() {
         <p>
           <Code>init</Code> detects Claude Code, Codex and Gemini CLI logs, parses them into hourly totals in{" "}
           <Code>~/.tokenmaxxing/</Code>, and prints the report. Set your plan for an ROI line with{" "}
-          <Code>npx tokenmaxxing-cli plan set claude max-20x</Code>.
+          <Code>{PLAN_COMMAND}</Code>.
         </p>
         <p>
-          To publish, run <Code>npx tokenmaxxing-cli link</Code>, open the URL it prints, sign in with GitHub and confirm the
-          code. Then <Code>npx tokenmaxxing-cli push</Code> uploads your totals, printing the row count and date range first.
+          To publish, run <Code>{LINK_COMMAND}</Code>, open the URL it prints, sign in with GitHub and confirm the
+          code. Then <Code>{PUSH_COMMAND}</Code> uploads your totals, printing the row count and date range first.
         </p>
       </Section>
 
@@ -66,9 +66,9 @@ export default function SetupPage() {
 
       <Section title="Hooks are opt-in" id="hooks">
         <p>
-          By default the tracker only runs when you run it. If you want totals kept fresh, <Code>tokenmaxxing hook install</Code>{" "}
+          By default the tracker only runs when you run it. If you want totals kept fresh, <Code>npx tokenmaxxing-cli hook install</Code>{" "}
           adds a Claude Code Stop hook and a Codex notify hook that run <Code>sync</Code>. It prints the exact change to your
-          config and waits for a yes before writing, and keeps a backup. <Code>tokenmaxxing schedule install</Code> is the
+          config and waits for a yes before writing, and keeps a backup. <Code>npx tokenmaxxing-cli schedule install</Code> is the
           alternative: a launchd or cron job every 30 minutes, with no edits to other tools.
         </p>
       </Section>

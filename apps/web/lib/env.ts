@@ -12,10 +12,6 @@ export function supabasePublicEnv(): SupabasePublicEnv | null {
   return { url, anonKey };
 }
 
-export function isSupabaseConfigured(): boolean {
-  return supabasePublicEnv() !== null;
-}
-
 /** Canonical origin for links printed on the site (badge snippets, OAuth redirects fallback). */
 export function siteUrl(): string {
   const explicit = process.env.NEXT_PUBLIC_SITE_URL;

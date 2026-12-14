@@ -16,15 +16,24 @@ export const SOURCES = {
   "SKILL.md": "skills/tokenmaxxing/SKILL.md",
 };
 
-mkdirSync(resolve(web, "content"), { recursive: true });
-for (const [name, rel] of Object.entries(SOURCES)) {
-  const from = resolve(root, rel);
-  const to = resolve(web, "content", name);
-  if (!existsSync(from)) {
-    console.log(`sync-content: ${rel} not found, keeping the committed content/${name}`);
-    continue;
+export function syncContent() {
+  mkdirSync(resolve(web, "content"), { recursive: true });
+  for (const [name, rel] of Object.entries(SOURCES)) {
+    const from = resolve(root, rel);
+    const to = resolve(web, "content", name);
+    if (!existsSync(from)) {
+      if (!existsSync(to)) {
+        throw new Error(`sync-content: neither ${rel} nor committed content/${name} exists`);
+      }
+      console.log(`sync-content: ${rel} not found, keeping the committed content/${name}`);
+      continue;
+    }
+    if (existsSync(to) && readFileSync(to, "utf8") === readFileSync(from, "utf8")) continue;
+    copyFileSync(from, to);
+    console.log(`sync-content: ${rel} -> content/${name}`);
   }
-  if (existsSync(to) && readFileSync(to, "utf8") === readFileSync(from, "utf8")) continue;
-  copyFileSync(from, to);
-  console.log(`sync-content: ${rel} -> content/${name}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  syncContent();
 }
