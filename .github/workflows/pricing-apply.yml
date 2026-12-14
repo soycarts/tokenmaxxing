@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
 
-          expected=$(grep -oE 'pricing snapshot [0-9]{4}-[0-9]{2}-[0-9]{2}' apps/web/supabase/seed_prices.sql | head -1 | cut -d' ' -f3)
+          expected=$(grep -oE 'pricing snapshot [0-9]{4}-[0-9]{2}-[0-9]{2}' apps/web/supabase/seed_prices.sql | head -1 | cut -d' ' -f3 || true)
           if [ -z "$expected" ]; then
             echo "::error title=Missing snapshot date::Could not find 'pricing snapshot YYYY-MM-DD' header in apps/web/supabase/seed_prices.sql"
             exit 1
@@ -72,8 +72,8 @@ jobs:
           fi
           echo "model_prices after apply: $(cat "$RUNNER_TEMP/verify.out")"
           at_snapshot=$(jq -r '.[0].at_snapshot // 0' "$RUNNER_TEMP/verify.out")
-          if [ "$at_snapshot" -le 0 ]; then
-            echo "::error title=Empty snapshot apply::Expected >0 rows at snapshot $expected, got $at_snapshot"
+          if ! [[ "$at_snapshot" =~ ^[0-9]+$ ]] || [ "$at_snapshot" -le 0 ]; then
+            echo "::error title=Empty snapshot apply::Expected >0 rows at snapshot $expected, got '${at_snapshot}'"
             exit 1
           fi
           {

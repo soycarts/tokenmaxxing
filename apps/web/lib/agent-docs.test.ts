@@ -111,16 +111,16 @@ describe("agent docs", () => {
     expect(cell("a|b\nc")).toBe("a\\|b c");
   });
 
-  it("escapes brackets in sponsor names, right-aligns Input, and notes unpriced tokens", () => {
+  it("escapes backslashes and brackets in sponsor names, right-aligns Input, and notes unpriced tokens", () => {
     const lb = leaderboardMarkdown({
       base: BASE,
       period: "week",
       metric: "value",
       rows: [],
       configured: true,
-      sponsor: { id: "2", slug: "b", name: "Acme [Labs] | Co", tagline: "", url: "https://acme.example", logo_url: null },
+      sponsor: { id: "2", slug: "b", name: "Acme [Labs]\\ | Co", tagline: "", url: "https://acme.example", logo_url: null },
     });
-    expect(lb).toContain("> Sponsored: [Acme \\[Labs\\] \\| Co](https://acme.example) (not a ranked entry)");
+    expect(lb).toContain("> Sponsored: [Acme \\[Labs\\]\\\\ \\| Co](https://acme.example) (not a ranked entry)");
 
     const p = {
       handle: "alice",

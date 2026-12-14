@@ -14,27 +14,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const out: MetadataRoute.Sitemap = PAGES.map((p) => ({ url: `${base}${p === "/" ? "" : p}`, changeFrequency: p.startsWith("/leaderboard") ? "hourly" : "weekly" }));
   const client = createAnonClient();
   if (!client) return out;
-  for (let offset = 0; offset < MAX_PROFILES; offset += PAGE_SIZE) {
-    const { data, error } = await client
-      .from("profiles")
-      .select("handle, created_at")
-      .eq("public", true)
-      .order("handle")
-      .range(offset, offset + PAGE_SIZE - 1);
+  let lastHandle: string | null = null;
+  for (let fetched = 0; fetched < MAX_PROFILES; fetched += PAGE_SIZE) {
+    let query = client.from("profiles").select("handle").eq("public", true).order("handle").limit(PAGE_SIZE);
+    if (lastHandle !== null) query = query.gt("handle", lastHandle);
+    const { data, error } = await query;
     if (error) {
       console.error("[sitemap]", error.message);
       break;
     }
     const rows = data ?? [];
     for (const p of rows) {
-      const lastModified = p.created_at ? new Date(p.created_at) : undefined;
-      out.push({
-        url: `${base}/u/${p.handle}`,
-        changeFrequency: "daily",
-        ...(lastModified && !Number.isNaN(lastModified.getTime()) ? { lastModified } : {}),
-      });
+      out.push({ url: `${base}/u/${p.handle}`, changeFrequency: "daily" });
     }
     if (rows.length < PAGE_SIZE) break;
+    lastHandle = rows[rows.length - 1].handle;
   }
   return out;
 }

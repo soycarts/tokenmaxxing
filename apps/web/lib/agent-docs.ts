@@ -21,8 +21,12 @@ export function cell(v: unknown): string {
   return String(v ?? "").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 }
 
-/** Escapes markdown link labels so brackets and pipes never break `[label](url)`. */
-const mdLabel = (v: unknown) => cell(v).replace(/([\[\]])/g, "\\$1");
+/** Escapes markdown link labels so backslashes, brackets and pipes never break `[label](url)`. */
+const mdLabel = (v: unknown) =>
+  String(v ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/[|[\]]/g, "\\$&")
+    .replace(/\s*\n\s*/g, " ");
 
 function table(head: string[], rows: unknown[][]): string {
   return [`| ${head.join(" | ")} |`, `| ${head.map((h, i) => (i === 0 ? "---" : /^(#|Value|Tokens|ROI|Input|Output|Cache|Multiple|At API)/.test(h) ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.map(cell).join(" | ")} |`)].join("\n");
