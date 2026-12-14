@@ -120,13 +120,16 @@ function fromOverride(e) {
   };
 }
 
+const REGIONAL_BEDROCK = /^(?:us-gov|(?:us|eu|ap|apac|au|jp|ca|sa|me|af|il))\.(?:anthropic|openai|google|meta|amazon)\./i;
+const SOURCE_TIER = { override: 0, litellm: 1, 'models.dev': 2 };
+
 /** Same as the CLI's canon(): normalised id with version dots as dashes. */
 function canon(model) {
   return model
     .trim()
     .toLowerCase()
     .replace(/^.*\//, '')
-    .replace(/^(?:[a-z]{2,4}\.)?(?:anthropic|openai|google|meta|amazon)\./, '')
+    .replace(/^(?:(?:global|us-gov|[a-z]{2,4})\.)?(?:anthropic|openai|google|meta|amazon)\./, '')
     .replace(/-v\d+(?::\d+)?$/, '')
     .replace(/[-@]\d{8}$/, '')
     .replace(/-\d{4}-\d{2}-\d{2}$/, '')
@@ -135,8 +138,8 @@ function canon(model) {
 
 /**
  * Map id → { rates, source } for every parser-emittable id priced in this set: exact ids first, then the
- * normalised alias of any priced id (shortest source id wins, as in the CLI's fuzzy step and the site's
- * model_key lookup) when that alias is itself a parser-emittable id with no exact entry.
+ * normalised alias of any priced id (preserving overrides > LiteLLM > models.dev, preferring standard/global
+ * entries over regional Bedrock variants, then shortest id) when that alias has no exact entry.
  */
 function priceTable(set) {
   const litellm = parse(set['litellm.snapshot.json']);
@@ -146,13 +149,13 @@ function priceTable(set) {
   for (const block of Object.values(modelsdev)) for (const id of Object.keys(block?.models ?? {})) ids.add(id);
   ids.delete('sample_spec');
   const pinned = new Set();
+  for (const [id, ov] of Object.entries(overrides)) {
+    if (ov && typeof ov.unpriced === 'string') pinned.add(id).add(canon(id));
+  }
   const exact = new Map();
   for (const id of ids) {
     const ov = overrides[id];
-    if (ov && typeof ov.unpriced === 'string') {
-      pinned.add(id).add(canon(id));
-      continue;
-    }
+    if (ov && typeof ov.unpriced === 'string') continue;
     let rates = fromOverride(ov);
     let source = 'override';
     if (!rates) [rates, source] = [fromLitellm(litellm[id]), 'litellm'];
@@ -167,12 +170,19 @@ function priceTable(set) {
     }
     if (rates) exact.set(id, { rates, source });
   }
-  const out = new Map([...exact].filter(([id]) => FAMILY.test(id)));
-  const bySize = [...exact.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
-  for (const id of bySize) {
+  const out = new Map([...exact].filter(([id]) => FAMILY.test(id) && !pinned.has(id)));
+  const byPriority = [...exact.entries()].sort(([a, ea], [b, eb]) => {
+    const ta = SOURCE_TIER[ea.source] ?? 3;
+    const tb = SOURCE_TIER[eb.source] ?? 3;
+    if (ta !== tb) return ta - tb;
+    const ra = REGIONAL_BEDROCK.test(a) ? 1 : 0;
+    const rb = REGIONAL_BEDROCK.test(b) ? 1 : 0;
+    return ra - rb || a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+  });
+  for (const [id, entry] of byPriority) {
     const key = canon(id);
     if (exact.has(key) || out.has(key) || pinned.has(key) || !FAMILY.test(key)) continue;
-    out.set(key, { rates: exact.get(id).rates, source: `alias of ${id}` });
+    out.set(key, { rates: entry.rates, source: `alias of ${id}` });
   }
   return out;
 }

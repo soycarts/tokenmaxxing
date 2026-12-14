@@ -55,8 +55,11 @@ test('normalised matches: dots, provider prefixes, date and bedrock suffixes', (
   assert.deepEqual(resolve('anthropic/claude-opus-5-5'), base);
   assert.deepEqual(resolve('Claude-Opus-5-5'), base);
   assert.deepEqual(resolve('us.anthropic.claude-opus-5-5-v1:0'), base);
+  assert.deepEqual(resolve('global.anthropic.claude-opus-5-5-v1:0'), base);
   assert.deepEqual(resolve('claude-opus-5-5-20260101'), base);
   assert.equal(normalize('anthropic/claude-haiku-4-5-20251001'), 'claude-haiku-4-5');
+  assert.equal(normalize('global.openai.gpt-daybreak-blue-6-sol'), 'gpt-daybreak-blue-6-sol');
+  assert.equal(normalize('us-gov.anthropic.claude-3-5-sonnet-20240620-v1:0'), 'claude-3-5-sonnet');
   assert.ok(candidates('claude-opus-5-5').includes('claude-opus-5.5'));
 });
 
@@ -138,9 +141,49 @@ test('bundled overrides pin codex-auto-review and gpt-reserve as unpriced with a
   const { unpricedNote } = await import('../dist/pricing/index.js');
   assert.equal(resolve('codex-auto-review'), null);
   assert.equal(resolve('gpt-reserve'), null);
+  assert.equal(resolve('GPT-Reserve'), null);
+  assert.equal(resolve('openai/gpt-reserve'), null);
   assert.equal(unpricedNote('codex-auto-review'), 'bundled reviewer, no list price');
   assert.equal(unpricedNote('gpt-reserve'), 'bundled with Codex, no list price');
+  assert.equal(unpricedNote('GPT-Reserve'), 'bundled with Codex, no list price');
   assert.equal(unpricedNote('gpt-6-astra'), undefined);
+});
+
+test('canonical alias resolution prefers global over regional Bedrock surcharge and preserves overrides > LiteLLM > models.dev', async () => {
+  const { unpricedNote } = await import('../dist/pricing/index.js');
+  withTables({
+    overrides: {
+      'gpt-pin': { unpriced: 'no list price' },
+      'bedrock/custom-ov-20260101': { input: 9, output: 18 },
+    },
+    litellm: {
+      'us.openai.gpt-daybreak-blue-6-sol': { input_cost_per_token: 2.2e-6, output_cost_per_token: 1.1e-5 },
+      'global.openai.gpt-daybreak-blue-6-sol': { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5 },
+      'gemini/gemini-tier-test': { input_cost_per_token: 3e-6, output_cost_per_token: 6e-6 },
+      'gpt-pin': { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 },
+    },
+    modelsdev: {
+      google: {
+        models: {
+          'gemini-tier-test-20260101': { cost: { input: 99, output: 99 } },
+          'md-only-20260101': { cost: { input: 4, output: 12 } },
+        },
+      },
+    },
+  }, () => {
+    // global.openai.* beats shorter regional us.openai.* (+10%)
+    assert.equal(resolve('gpt-daybreak-blue-6-sol').input, 2e-6);
+    // overrides canonical alias wins
+    assert.equal(resolve('custom-ov').input, 9e-6);
+    // LiteLLM canonical alias beats models.dev
+    assert.equal(resolve('gemini-tier-test').input, 3e-6);
+    // models.dev canonical alias works when absent from LiteLLM
+    assert.equal(resolve('md-only').input, 4e-6);
+    // unpriced pin stops fuzzy matches on case/date/prefix variants
+    assert.equal(resolve('GPT-Pin'), null);
+    assert.equal(resolve('gpt-pin-20260101'), null);
+    assert.equal(unpricedNote('GPT-Pin'), 'no list price');
+  });
 });
 
 test('overrides.json: every entry is an unpriced pin or a cited vendor price (never an invented one)', async () => {

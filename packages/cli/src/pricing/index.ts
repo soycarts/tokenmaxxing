@@ -36,6 +36,7 @@ export function _setTables(t: { litellm?: Json; modelsdev?: Json; overrides?: Js
   cache.clear();
   normIndex = undefined;
   zeroCanon = undefined;
+  pinnedCanon = undefined;
 }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -100,11 +101,15 @@ function modelsdevExact(id: string): Rates | null {
   return null;
 }
 
-/** lowercase, strip provider prefix (anthropic/…, us.anthropic.…), bedrock `-v1:0` and date suffixes. */
+const BEDROCK_PREFIX = /^(?:(?:global|us-gov|[a-z]{2,4})\.)?(?:anthropic|openai|google|meta|amazon)\./;
+/** Regional Bedrock inference profiles carry a surcharge (e.g. +10% on us.*); prefer standard/global keys for aliases. */
+const REGIONAL_BEDROCK = /^(?:us-gov|(?:us|eu|ap|apac|au|jp|ca|sa|me|af|il))\.(?:anthropic|openai|google|meta|amazon)\./i;
+
+/** lowercase, strip provider prefix (anthropic/…, us.anthropic.…, global.openai.…), bedrock `-v1:0` and date suffixes. */
 export function normalize(model: string): string {
   let m = model.trim().toLowerCase();
   m = m.replace(/^.*\//, '');
-  m = m.replace(/^(?:[a-z]{2,4}\.)?(?:anthropic|openai|google|meta|amazon)\./, '');
+  m = m.replace(BEDROCK_PREFIX, '');
   m = m.replace(/-v\d+(?::\d+)?$/, '');
   m = m.replace(/[-@]\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '');
   return m;
@@ -126,22 +131,66 @@ export function candidates(model: string): string[] {
   return [...out];
 }
 
-let normIndex: Map<string, string> | undefined;
+const byAliasPriority = (a: string, b: string): number => {
+  const ra = REGIONAL_BEDROCK.test(a) ? 1 : 0;
+  const rb = REGIONAL_BEDROCK.test(b) ? 1 : 0;
+  return ra - rb || a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+};
+
+let normIndex: Map<string, Rates> | undefined;
 let zeroCanon: Set<string> | undefined;
-function litellmCanonIndex(): Map<string, string> {
-  if (normIndex) return normIndex;
+let pinnedCanon: Map<string, string> | undefined;
+
+function buildCanonIndex(): void {
+  if (normIndex) return;
   normIndex = new Map();
   zeroCanon = new Set();
-  const ll = tables().litellm;
-  // Shortest key first so an un-prefixed id wins over bedrock/vertex variants. Entries listed at $0/$0 never
-  // take the slot (they are not prices); they are only remembered for the unpriced note.
-  const keys = Object.keys(ll).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
-  for (const k of keys) {
+  pinnedCanon = new Map();
+  const { litellm: ll, modelsdev: md, overrides: ov } = tables();
+
+  // 1. Overrides (highest precedence, including unpriced pins).
+  for (const k of Object.keys(ov).sort(byAliasPriority)) {
+    const e = ov[k];
     const c = canon(k);
-    if (zeroLitellm(ll[k])) zeroCanon.add(c);
-    else if (!normIndex.has(c)) normIndex.set(c, k);
+    if (e && typeof e.unpriced === 'string') {
+      if (!pinnedCanon.has(c)) pinnedCanon.set(c, e.unpriced);
+      continue;
+    }
+    const r = fromOverride(e);
+    if (r && !normIndex.has(c)) normIndex.set(c, r);
   }
-  return normIndex;
+
+  // 2. LiteLLM (standard/global keys before regional Bedrock surcharge variants, then shortest id).
+  for (const k of Object.keys(ll).sort(byAliasPriority)) {
+    if (k === 'sample_spec') continue;
+    const c = canon(k);
+    if (zeroLitellm(ll[k])) {
+      zeroCanon.add(c);
+      continue;
+    }
+    if (pinnedCanon.has(c) || normIndex.has(c)) continue;
+    const r = fromLitellm(ll[k]);
+    if (r) normIndex.set(c, r);
+  }
+
+  // 3. models.dev (fills in canonical ids not covered by overrides or LiteLLM).
+  const mdEntries: Array<{ id: string; provider: string; entry: any }> = [];
+  for (const provider of Object.keys(md)) {
+    for (const [id, entry] of Object.entries(md[provider]?.models ?? {})) {
+      mdEntries.push({ id, provider, entry });
+    }
+  }
+  mdEntries.sort((a, b) => byAliasPriority(a.id, b.id));
+  for (const { id, provider, entry } of mdEntries) {
+    const c = canon(id);
+    if (zeroModelsdev(entry)) {
+      zeroCanon.add(c);
+      continue;
+    }
+    if (pinnedCanon.has(c) || normIndex.has(c)) continue;
+    const r = fromModelsdev(provider, entry);
+    if (r) normIndex.set(c, r);
+  }
 }
 
 /** True when some lookup step for this model hit an upstream entry listed at $0 input and $0 output. */
@@ -151,7 +200,7 @@ function listedAtZero(model: string): boolean {
     if (zeroLitellm(ll[c])) return true;
     for (const provider of Object.keys(md)) if (zeroModelsdev(md[provider]?.models?.[c])) return true;
   }
-  litellmCanonIndex();
+  buildCanonIndex();
   return zeroCanon!.has(canon(model));
 }
 
@@ -170,9 +219,17 @@ export function resolve(model: string): Rates | null {
  * models with no list price), or ZERO_UPSTREAM_NOTE when upstream lists it at $0/$0 and nothing else prices it.
  */
 export function unpricedNote(model: string): string | undefined {
-  const e = tables().overrides[model];
+  const ov = tables().overrides;
+  const e = ov[model];
   if (e && typeof e.unpriced === 'string') return e.unpriced;
-  return resolve(model) === null && listedAtZero(model) ? ZERO_UPSTREAM_NOTE : undefined;
+  if (resolve(model) !== null) return undefined;
+  for (const c of candidates(model)) {
+    if (ov[c] && typeof ov[c].unpriced === 'string') return ov[c].unpriced;
+  }
+  buildCanonIndex();
+  const pinned = pinnedCanon!.get(canon(model));
+  if (pinned !== undefined) return pinned;
+  return listedAtZero(model) ? ZERO_UPSTREAM_NOTE : undefined;
 }
 
 function resolveUncached(model: string): Rates | null {
@@ -187,11 +244,14 @@ function resolveUncached(model: string): Rates | null {
   r = modelsdevExact(model);
   if (r) return r;
   for (const c of candidates(model)) {
+    if (ov[c] && typeof ov[c].unpriced === 'string') return null;
     r = fromOverride(ov[c]) ?? fromLitellm(ll[c]) ?? modelsdevExact(c);
     if (r) return r;
   }
-  const k = litellmCanonIndex().get(canon(model));
-  return k ? fromLitellm(ll[k]) : null;
+  buildCanonIndex();
+  const c = canon(model);
+  if (pinnedCanon!.has(c)) return null;
+  return normIndex!.get(c) ?? null;
 }
 
 export function cost(b: Pick<Bucket, 'input' | 'cache_read' | 'cache_write_5m' | 'cache_write_1h' | 'output'>, rates: Rates): number {

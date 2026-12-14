@@ -83,7 +83,15 @@ const next = {
   'modelsdev.snapshot.json': JSON.stringify(trimModelsdev(modelsdev, bundledJson('modelsdev.snapshot.json'))),
 };
 
-const changed = Object.entries(next).filter(([f, body]) => readFileSync(src(f), 'utf8').trim() !== body).map(([f]) => f);
+const changed = Object.entries(next)
+  .filter(([f, body]) => {
+    try {
+      return readFileSync(src(f), 'utf8').trim() !== body;
+    } catch {
+      return true;
+    }
+  })
+  .map(([f]) => f);
 
 if (process.argv.includes('--check')) {
   console.log(changed.length ? `upstream differs from the bundled snapshot: ${changed.join(', ')} (run \`npm run pricing:refresh\`)` : 'pricing snapshots up to date');
