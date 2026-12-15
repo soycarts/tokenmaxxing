@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The push route against a fake service-role client: which write path a request takes, and
@@ -137,5 +137,53 @@ describe("POST /api/v1/push", () => {
   it("needs a bearer token", async () => {
     const res = await POST(new Request("http://localhost/api/v1/push", { method: "POST", body: "{}" }));
     expect(res.status).toBe(401);
+  });
+});
+
+describe("POST /api/v1/push upload limits", () => {
+  const HOUR_S = 3600;
+  const start = new Date("2030-01-01T00:00:00Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function from(ip: string, token?: string) {
+    return POST(
+      new Request("http://localhost/api/v1/push", {
+        method: "POST",
+        headers: { "x-real-ip": ip, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: "{}",
+      }),
+    );
+  }
+
+  it("a device gets 1000 uploads an hour, then 429 with Retry-After in whole seconds", async () => {
+    // Each request from its own address, so only the device limit applies.
+    for (let i = 0; i < 1000; i++) expect((await from(`10.1.${i >> 8}.${i & 255}`, "tmx_limit_device")).status).toBe(400);
+    const limited = await from("10.2.0.1", "tmx_limit_device");
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    expect(limited.headers.get("Retry-After")).toBe(String(HOUR_S));
+
+    vi.setSystemTime(new Date(start.getTime() + 20 * 60_000));
+    const later = await from("10.2.0.2", "tmx_limit_device");
+    expect(later.status).toBe(429);
+    expect(later.headers.get("Retry-After")).toBe(String(HOUR_S - 20 * 60));
+
+    vi.setSystemTime(new Date(start.getTime() + HOUR_S * 1000));
+    expect((await from("10.2.0.3", "tmx_limit_device")).status).toBe(400);
+  });
+
+  it("one address gets 3000 requests an hour, counted before the token is read", async () => {
+    for (let i = 0; i < 3000; i++) expect((await from("10.3.0.1")).status).toBe(401);
+    const limited = await from("10.3.0.1", "tmx_limit_ip");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe(String(HOUR_S));
+    expect((await from("10.3.0.2")).status).toBe(401);
   });
 });

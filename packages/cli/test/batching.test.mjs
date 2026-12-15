@@ -7,7 +7,7 @@ import { emptyBucket } from '../dist/bucket.js';
 import { defaultConfig, loadConfig, saveConfig } from '../dist/config.js';
 import { push } from '../dist/site.js';
 
-test('a failed middle batch keeps historical backfill pending and retries every row', async () => {
+test('a failed middle batch keeps historical backfill pending and continues after the last acknowledged batch', async () => {
   const home = tmp('tmx-batching-');
   const tmx = join(home, '.tokenmaxxing');
   mkdirSync(tmx);
@@ -41,9 +41,9 @@ test('a failed middle batch keeps historical backfill pending and retries every 
 
     failSecond = false;
     requests.length = 0;
-    assert.equal(await push(loadConfig(), { log: () => {} }), 1201);
-    assert.deepEqual(requests.map((r) => r.rows.length), [500, 500, 201]);
-    assert.equal(requests[0].rows[0].ts, rows[0].ts, 'retry begins at oldest row despite interim watermark');
+    assert.equal(await push(loadConfig(), { log: () => {} }), 702);
+    assert.deepEqual(requests.map((r) => r.rows.length), [500, 202]);
+    assert.equal(requests[0].rows[0].ts, rows[499].ts, 'retry begins at the last acknowledged period, not the oldest row');
     assert.ok(requests.every((r) => r.replaceDevice === undefined));
     assert.equal(loadConfig().site.pendingSourceBackfillRevision, undefined);
     assert.equal(loadConfig().site.lastPushedTs, rows.at(-1).ts);

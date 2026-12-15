@@ -43,6 +43,11 @@ export interface Config {
     replacePending?: boolean;
     /** Full upsert stays pending until this source revision is synced and acknowledged. */
     pendingSourceBackfillRevision?: number;
+    /**
+     * Where an interrupted replacement or source backfill continues: every row before the period
+     * starting at `ts` was acknowledged, with no row rejected, by this site and linked token.
+     */
+    pushProgress?: { ts: string; granularity: Granularity; replace: boolean; sourceRevision?: number; url: string; tokenHash: string };
     /** Explicit unattended-upload approval, bound to one site and linked account token. */
     autoPush?: { url: string; tokenHash: string; granularity: Granularity };
   };

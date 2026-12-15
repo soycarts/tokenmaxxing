@@ -16,6 +16,28 @@ export const PUSH_BATCH = 500;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const MAX_TRANSIENT_ERRORS = 3;
 
+// A busy site (HTTP 429) is waited out within bounds, then the push stops and the next run
+// continues from the last acknowledged batch.
+export const BUSY_RETRIES_PER_BATCH = 5;
+export const BUSY_WAIT_DEFAULT_MS = 30_000;
+export const BUSY_WAIT_MIN_MS = 1_000;
+export const BUSY_WAIT_MAX_MS = 60_000;
+export const BUSY_WAIT_TOTAL_MS = 10 * 60_000;
+/** Scheduled runs stay well inside their shortest 30-minute interval. */
+export const BUSY_WAIT_TOTAL_AUTO_MS = 2 * 60_000;
+
+/**
+ * How long to wait on a 429: the site's Retry-After in seconds, at least 1s and at most 60s.
+ * A missing, negative or non-numeric value waits 30s.
+ */
+export function busyWaitMs(header: string | null): number {
+  const s = header?.trim();
+  if (!s || !/^\d+(?:\.\d+)?$/.test(s)) return BUSY_WAIT_DEFAULT_MS;
+  return Math.min(Math.max(Number(s) * 1000, BUSY_WAIT_MIN_MS), BUSY_WAIT_MAX_MS);
+}
+
+const PERIOD_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/;
+
 export function linkCode(): string {
   const bytes = randomBytes(8);
   let s = '';
@@ -228,11 +250,13 @@ export interface PushOptions {
   /** Require the recorded unattended approval throughout the upload. */
   auto?: boolean;
   fetch?: typeof globalThis.fetch;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export async function push(cfg: Config, opts: PushOptions = {}): Promise<number> {
   const log = opts.log ?? console.log;
   const fetchFn = opts.fetch ?? globalThis.fetch;
+  const sleepFn = opts.sleep ?? sleep;
   let site = checkedPushSite(siteUrl(cfg, opts.site));
   if (!cfg.site.token && !opts.dryRun) {
     throw new SiteError('Not linked. Run `tokenmaxxing link` first.');
@@ -270,7 +294,15 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     throw new SiteError('Source roots changed during upload planning. Retry after `tokenmaxxing sync`.');
   // Changing granularity (or --all, or pushing to an ad-hoc site) replaces everything the site holds for this device.
   const replace = Boolean(opts.all || !sameSite || cfg.site.replacePending || (cfg.site.lastPushedGranularity ?? 'hour') !== granularity);
-  const plan = planPush(rows.values(), replace || sourceBackfill ? undefined : cfg.site.lastPushedTs, granularity);
+  // An interrupted replacement or backfill of the same kind, site and token continues from its last
+  // acknowledged batch. The replacement's delete already happened, so it is not sent again. --all starts over.
+  const p = cfg.site.pushProgress;
+  const resumeFrom = !opts.all && sameSite && (replace || sourceBackfill) && cfg.site.token && p
+    && typeof p.ts === 'string' && PERIOD_TS.test(p.ts) && p.granularity === granularity && p.replace === replace
+    && (p.sourceRevision ?? 0) === (sourceBackfill ?? 0) && p.url === site && p.tokenHash === tokenHash(cfg.site.token)
+    ? p.ts : undefined;
+  const replaceFirst = replace && !resumeFrom;
+  const plan = planPush(rows.values(), resumeFrom ?? (replace || sourceBackfill ? undefined : cfg.site.lastPushedTs), granularity);
   let earliestRejected: string | undefined;
   if (!plan.rows.length) {
     if (!opts.dryRun && sameSite && opts.granularity && opts.granularity !== cfg.site.granularity) {
@@ -283,11 +315,12 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
   const url = `${site}/api/v1/push`;
   log(`${opts.dryRun ? 'Would send' : 'Sending'} ${plan.rows.length} bucket row${plan.rows.length === 1 ? '' : 's'} (${plan.from} → ${plan.to}) in ${plan.batches.length} request${plan.batches.length === 1 ? '' : 's'} to POST ${url}`);
   log(`Granularity: ${granularity}${granularity === 'hour' ? '' : ' (rows are ' + GRANULARITY_ADVERB[granularity] + ' totals; the site never sees your hours)'}${replace ? ' — replacing every row the site holds for this device' : ''}.`);
-  log(`Each request body is exactly: { "v": 1, "deviceId": "${cfg.deviceId}", "granularity": "${granularity}"${replace ? ', "replaceDevice": true (first request only)' : ''}, "rows": [ …up to ${PUSH_BATCH} rows… ] }`);
+  if (resumeFrom) log(`Continuing an interrupted upload from ${resumeFrom}; earlier rows were already acknowledged.`);
+  log(`Each request body is exactly: { "v": 1, "deviceId": "${cfg.deviceId}", "granularity": "${granularity}"${replaceFirst ? ', "replaceDevice": true (first request only)' : ''}, "rows": [ …up to ${PUSH_BATCH} rows… ] }`);
   log(`Row fields: v, ts, source, model, input, cache_read, cache_write_5m, cache_write_1h, output, reasoning, requests, conversations. No paths, projects or prompts.`);
   log(`First row: ${JSON.stringify(plan.rows[0])}`);
   if (opts.dryRun) {
-    plan.batches.forEach((b, i) => log(JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replace && i === 0 ? { replaceDevice: true } : {}), rows: b })));
+    plan.batches.forEach((b, i) => log(JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replaceFirst && i === 0 ? { replaceDevice: true } : {}), rows: b })));
     return 0;
   }
   const identity = tokenHash(cfg.site.token!);
@@ -303,22 +336,41 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
     return current;
   };
   checkCurrent();
-  if (replace && sameSite) { const current = checkCurrent(); current.site.replacePending = true; saveConfig(current); }
+  if (sameSite && (replace || sourceBackfill)) {
+    const current = checkCurrent();
+    if (replace) current.site.replacePending = true;
+    if (!resumeFrom) delete current.site.pushProgress;
+    saveConfig(current);
+  }
   log('(run `tokenmaxxing push --dry-run` to print every row without sending)');
   let sent = 0;
+  let busyWaited = 0;
+  // Progress is resumable only while every batch so far was acknowledged with no row rejected.
+  let resumable = true;
   for (const [bi, batch] of plan.batches.entries()) {
-    checkCurrent();
+    const requestBody = JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replaceFirst && bi === 0 ? { replaceDevice: true } : {}), rows: batch });
     let res: Response;
-    try {
-      res = await fetchFn(url, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.site.token}` },
-        body: JSON.stringify({ v: 1, deviceId: cfg.deviceId, granularity, ...(replace && bi === 0 ? { replaceDevice: true } : {}), rows: batch }),
-        signal: AbortSignal.timeout(60000),
-      });
-    } catch (e) {
-      throw new SiteError(describeNetError(e, url));
+    for (let busy = 0; ; busy++) {
+      checkCurrent();
+      try {
+        res = await fetchFn(url, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.site.token}` },
+          body: requestBody,
+          signal: AbortSignal.timeout(60000),
+        });
+      } catch (e) {
+        throw new SiteError(describeNetError(e, url));
+      }
+      if (res.status !== 429) break;
+      const wait = busyWaitMs(res.headers.get('retry-after'));
+      if (busy >= BUSY_RETRIES_PER_BATCH || busyWaited + wait > (opts.auto ? BUSY_WAIT_TOTAL_AUTO_MS : BUSY_WAIT_TOTAL_MS)) {
+        throw new SiteError(`The site is busy (HTTP 429). Upload stopped after ${sent} rows; ${opts.auto ? 'the next scheduled run continues it' : 'run `tokenmaxxing push` later to continue'}.`);
+      }
+      busyWaited += wait;
+      log(`The site is busy; sending this batch again in ${Math.ceil(wait / 1000)}s.`);
+      await sleepFn(wait);
     }
     if (res.status === 404) throw new SiteError(`${site} has no push endpoint yet (POST /api/v1/push returned 404). The site may not be live.`);
     if (res.status === 401 || res.status === 403) throw new SiteError(`${site} rejected the token (HTTP ${res.status}). Run \`tokenmaxxing link\` again.`);
@@ -347,16 +399,26 @@ export async function push(cfg: Config, opts: PushOptions = {}): Promise<number>
       }
     }
     sent += batch.length - rejected.length;
+    if (rejected.length || !ackValid) resumable = false;
     if (sameSite) {
       // Never advance the high-water mark past a rejected period, so the next push retries it.
       const mark = bi === plan.batches.length - 1 ? (plan.maxHourlyTs ?? batch.at(-1)!.ts) : batch.at(-1)!.ts;
       const current = checkCurrent();
       if (opts.granularity) current.site.granularity = opts.granularity;
       current.site.lastPushedTs = earliestRejected && earliestRejected < mark ? earliestRejected : mark;
+      if (replace || sourceBackfill) {
+        // A replacement or backfill with a rejected row stays pending and is sent whole next time.
+        if (resumable) {
+          current.site.pushProgress = {
+            ts: batch.at(-1)!.ts, granularity, replace, ...(sourceBackfill ? { sourceRevision: sourceBackfill } : {}), url: site, tokenHash: identity,
+          };
+        } else delete current.site.pushProgress;
+      }
       if (bi === plan.batches.length - 1) {
         current.site.lastPushedGranularity = granularity;
         if (!earliestRejected && rejected.length === 0) {
           delete current.site.replacePending;
+          delete current.site.pushProgress;
           if (sourceBackfill && current.site.pendingSourceBackfillRevision === sourceBackfill)
             delete current.site.pendingSourceBackfillRevision;
         }

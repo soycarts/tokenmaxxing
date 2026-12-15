@@ -9,8 +9,16 @@ export const maxDuration = 30;
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // 5000 rows at ~300 bytes each, with room to spare
 const CHUNK = 1000;
-const limitIp = createRateLimiter(120, 60_000);
-const limitToken = createRateLimiter(60, 60_000);
+/**
+ * Upload limits, per hour rather than per minute. A CLI resending a device's whole history sends
+ * 500-row batches back to back, and CLI 0.1.2 does not retry a 429, so a full resend has to fit
+ * inside one window however fast the requests complete. Rows are keyed by hour, source and model,
+ * so even every hour since the coding CLIs appeared (about 16,000) at 15 rows each is 240,000 rows,
+ * 480 requests: a device gets twice that. A shared address gets three devices' worth.
+ */
+const PUSH_WINDOW_MS = 60 * 60 * 1000;
+const limitIp = createRateLimiter(3000, PUSH_WINDOW_MS);
+const limitToken = createRateLimiter(1000, PUSH_WINDOW_MS);
 
 async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
   if (!request.body) {
